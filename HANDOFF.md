@@ -72,9 +72,9 @@ cargo build --release -p sill-app
 - **Checks:** `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are
   clean, and `cargo build --release -p sill-app` succeeds. `cargo test --workspace` is 296 tests:
   295 pass in the Linux VM; the one failure is the mDNS live-browse test, which needs multicast
-  membership the VM sandbox refuses (proven with a raw-socket probe) — the same suite passed
-  289/289 on the Windows runner for the 0.6.3 base (GitHub Actions run 48260410852 on
-  Blackphi6/sillfromwindows). The live check connected to the author's Mac Mini, streamed the
+  membership the VM sandbox refuses (proven with a raw-socket probe) — the same suite passes
+  296/296 on the Windows runner (GitHub Actions run 48272699268 on Blackphi6/sillfromwindows,
+  branch `sync-0.7.0`, fmt/clippy/release build green too). The live check connected to the author's Mac Mini, streamed the
   Desktop, and showed the new bar and Settings.
 
 ## Just landed

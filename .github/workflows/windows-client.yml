@@ -3,8 +3,8 @@
 # Runs on WindowsClient changes: fmt, clippy -D warnings, tests, release build.
 # NOTE: python must be on PATH for the oracle tests (they fail rather than skip
 # when no python is present — see HANDOFF traps); windows-latest provides it.
-# NOTE: this workflow has not yet had a first run on a Windows runner; treat the
-# first run as its verification.
+# Verified green on windows-latest (check job, incl. 296/296 tests). The package
+# job verifies Sill.iss end to end: build, install, launch smoke test, uninstall.
 name: windows-client
 
 on:
@@ -37,3 +37,104 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build --release -p sill-app
+
+  package:
+    # Installer verification (Unit B): assemble the dist folder the Windows-native
+    # way (package-windows.sh cross-compiles; here cargo builds natively), compile
+    # Sill.iss with Inno Setup 6, then silently install, verify files + the sill://
+    # registration, smoke-launch the installed exe, and silently uninstall.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Release build
+        run: cargo build --release -p sill-app
+      - name: Download pinned FFmpeg (same pin as scripts/package-windows.sh)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-08-12-35/ffmpeg-n8.1.3-34-ga35157abb9-win64-lgpl-shared-8.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile target\ffmpeg.zip
+          $hash = (Get-FileHash target\ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "f2ff0b5756af156ca291da018c3cc1985fc43041388e09a5b0bd9901faa511b3") {
+            throw "FFmpeg zip SHA256 mismatch: $hash"
+          }
+      - name: Assemble dist folder (Windows-native package-windows.sh equivalent)
+        shell: pwsh
+        run: |
+          $out = "target\dist\Sill-windows-x64"
+          New-Item -ItemType Directory -Force "$out\licenses" | Out-Null
+          Copy-Item target\release\Sill.exe $out
+          Expand-Archive target\ffmpeg.zip -DestinationPath target\ffmpeg -Force
+          $dlls = Get-ChildItem -Recurse target\ffmpeg | Where-Object { $_.Name -match '^(avcodec|avutil|swscale|swresample)-\d+\.dll$' }
+          if ($dlls.Count -ne 4) { throw "expected 4 FFmpeg DLLs, found $($dlls.Count)" }
+          $dlls | Copy-Item -Destination $out
+          $lic = Get-ChildItem -Recurse target\ffmpeg -Filter LICENSE.txt | Select-Object -First 1
+          Copy-Item $lic.FullName "$out\licenses\FFmpeg-LICENSE.txt"
+          Copy-Item ..\LICENSE "$out\licenses\Sill-LICENSE.txt"
+          $readme = @'
+          Sill for Windows (development build)
+
+          Streams a window, or the whole Desktop, of a Mac running Sill for Mac 0.6 or later.
+
+          1. On the Mac: Sill > Settings > Remote Access on (for Tailscale or a VPN), or the same network.
+          2. Run Sill.exe. Windows may warn that the app is unrecognized (it is not signed yet):
+             More info > Run anyway.
+          3. Pair: Add a Mac..., type the Mac's address (its Tailscale name or address, shown in
+             Sill > Settings > Remote Access) and the 12-digit code from Settings > Devices >
+             Pair iPhone or iPad... on the Mac.
+
+          FFmpeg (avcodec, avutil, swscale, swresample) is used under the LGPL 2.1 or later and is loaded
+          at run time from this folder; its licence is in licenses/. Sill is Apache-2.0.
+          Your settings and this PC's key are in %APPDATA%\Sill.
+          '@
+          Set-Content -Path "$out\README.txt" -Value $readme -Encoding UTF8
+          Get-ChildItem -Recurse $out | ForEach-Object { $_.FullName }
+      - name: Compile installer (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if (-not (Test-Path $iscc)) { throw "ISCC.exe still missing after choco install" }
+          }
+          & $iscc Sill.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+          Get-ChildItem Output | ForEach-Object { $_.Name }
+      - name: Silent install, verify, launch smoke test, uninstall
+        shell: pwsh
+        run: |
+          $setup = "Output\Sill-windows-x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "installer not found: $setup" }
+          Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $app = "$env:LOCALAPPDATA\Programs\Sill"
+          foreach ($f in "Sill.exe","avcodec-62.dll","avutil-60.dll","swscale-9.dll","swresample-6.dll","licenses\FFmpeg-LICENSE.txt","licenses\Sill-LICENSE.txt","README.txt") {
+            if (-not (Test-Path "$app\$f")) { throw "missing installed file: $f" }
+          }
+          Write-Host "installed files OK"
+          $key = Get-Item "HKCU:\Software\Classes\sill" -ErrorAction Stop
+          if ($null -eq $key.GetValue("URL Protocol")) { throw "sill:// 'URL Protocol' value missing" }
+          $cmd = (Get-Item "HKCU:\Software\Classes\sill\shell\open\command").GetValue("")
+          if ($cmd -notlike "*Sill.exe*%1*") { throw "sill:// open command unexpected: $cmd" }
+          Write-Host "sill:// registration OK: $cmd"
+          $env:SILL_HOME = "$env:RUNNER_TEMP\sill-home"
+          $env:SILL_TEST_QUIT_AFTER = "4"
+          $p = Start-Process "$app\Sill.exe" -PassThru
+          Start-Sleep -Seconds 2
+          if ($p.HasExited) { throw "Sill.exe exited within 2s, code $($p.ExitCode)" }
+          Write-Host "launch smoke OK (alive at 2s)"
+          $p.WaitForExit(15000) | Out-Null
+          if (-not $p.HasExited) { $p.Kill(); throw "Sill.exe ignored SILL_TEST_QUIT_AFTER=4" }
+          if ($p.ExitCode -ne 0) { throw "Sill.exe exit code $($p.ExitCode)" }
+          Write-Host "clean self-quit OK"
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Test-Path "$app\Sill.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$app\Sill.exe") { throw "uninstall left Sill.exe behind" }
+          if (Test-Path "HKCU:\Software\Classes\sill") { throw "uninstall left the sill:// key behind" }
+          Write-Host "uninstall clean OK"
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sill-windows-x64-setup
+          path: WindowsClient/Output/*.exe
+          if-no-files-found: error
