@@ -33,6 +33,15 @@ pub enum Command {
     PairWithLink(String),
     /// Forget a saved Mac (its Mac ID).
     Forget(String),
+    /// The connect screen's style: the switch beside the title, or a saved Mac's menu.
+    SetConnectStyle(crate::connection_list::Style),
+    /// Put a saved Mac in a group, or in none for `None` (the Group submenu).
+    SetGroup {
+        mac_id: String,
+        group: Option<String>,
+    },
+    /// Delete a saved Mac's stored preview picture (its Mac ID).
+    RemovePreview(String),
     /// End the session; back to the connect screen.
     Disconnect,
     /// Kind 6.
@@ -126,6 +135,12 @@ pub enum PairingState {
 #[derive(Debug, Clone, Default)]
 pub struct ConnectModel {
     pub rows: Vec<MacRow>,
+    /// Rows or tiles (ConnectionList.swift; tiles default, the choice persisted in prefs).
+    pub style: crate::connection_list::Style,
+    /// A saved Mac's group, by Mac ID (`Sill.macGroups` on iOS; `groups.json` here).
+    pub groups: HashMap<String, String>,
+    /// A saved Mac's stored last-frame picture, by Mac ID (tiles only).
+    pub previews: HashMap<String, Picture>,
     /// The status line under the title ("Looking for Macs on this network", "Connecting to …").
     pub status: String,
     /// "Update Sill" notice, when a Mac's goodbye asked for it.
@@ -217,6 +232,8 @@ pub struct Preferences {
     pub share_clipboard: bool,
     pub reverse_scrolling: bool,
     pub windows_key_is_command: bool,
+    /// The connect screen's style (ConnectionList.swift `Sill.connectionStyle`; tiles default).
+    pub connect_style: crate::connection_list::Style,
 }
 
 impl Default for Preferences {
@@ -226,6 +243,7 @@ impl Default for Preferences {
             share_clipboard: true,
             reverse_scrolling: false,
             windows_key_is_command: false,
+            connect_style: crate::connection_list::Style::Tiles,
         }
     }
 }

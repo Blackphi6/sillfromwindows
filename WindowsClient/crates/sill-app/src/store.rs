@@ -3,10 +3,13 @@
 //! One folder per user: `%APPDATA%\Sill` on Windows, `~/.config/sill` on Linux, or `SILL_HOME`
 //! (tests). Files: `identity.key` (the device's P-256 key as PKCS#8; wrapped with DPAPI on
 //! Windows, a 0600 file elsewhere), `macs.json` (sill-net `SavedMac`s, the Mac's own JSON names),
-//! `prefs.json` (this PC's preferences). Every write goes to a temporary file and is renamed, so a
-//! crash never leaves half a file; a file that does not parse is kept as `*.bad` and read as empty
-//! (a saved Mac is never silently lost to a bad byte, the identity never silently replaced).
+//! `prefs.json` (this PC's preferences), `groups.json` (a saved Mac's group, by Mac ID),
+//! `previews/<macID>.jpg` (a saved Mac's stored last-frame picture for its tile). Every write
+//! goes to a temporary file and is renamed, so a crash never leaves half a file; a file that
+//! does not parse is kept as `*.bad` and read as empty (a saved Mac is never silently lost to a
+//! bad byte, the identity never silently replaced).
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use sill_net::identity::{load_or_create, DeviceIdentity, IdentityError, KeyStore};
 use sill_net::pair_client::SavedMac;
 
-use crate::model::Preferences;
+use crate::connection_list::{self, Style};
+use crate::model::{Picture, Preferences};
+use crate::preview;
 
 pub struct Store {
     dir: PathBuf,
@@ -71,6 +76,69 @@ impl Store {
         let json = serde_json::to_vec_pretty(&PrefsFile::from(prefs)).map_err(io::Error::other)?;
         write_atomic(&self.dir.join("prefs.json"), &json, false)
     }
+
+    /// A saved Mac's group, by Mac ID (`Sill.macGroups` on iOS; ConnectionList.swift
+    /// `decodeGroups`/`encodeGroups`). A file that does not parse is kept as `*.bad` and read as
+    /// empty, as for the saved Macs.
+    pub fn load_groups(&self) -> HashMap<String, String> {
+        let text = fs::read_to_string(self.dir.join("groups.json")).ok();
+        connection_list::decode_groups(text.as_deref())
+    }
+
+    pub fn save_groups(&self, groups: &HashMap<String, String>) -> io::Result<()> {
+        write_atomic(
+            &self.dir.join("groups.json"),
+            connection_list::encode_groups(groups).as_bytes(),
+            false,
+        )
+    }
+
+    /// The folder a saved Mac's preview JPEG lives in (`<macID>.jpg`, ConnectionList.swift
+    /// `previewFileName`); created on first use.
+    pub fn preview_dir(&self) -> PathBuf {
+        self.dir.join("previews")
+    }
+
+    /// The preview JPEGs on disk, by file name (for `preview_plan`'s pruning).
+    pub fn list_preview_files(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.preview_dir()) else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                e.file_name()
+                    .into_string()
+                    .ok()
+                    .filter(|n| n.ends_with(".jpg"))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    pub fn load_preview(&self, mac_id: &str, generation: u64) -> Option<Picture> {
+        let name = connection_list::preview_file_name(mac_id)?;
+        let bytes = fs::read(self.preview_dir().join(name)).ok()?;
+        preview::load_preview(&bytes, generation)
+    }
+
+    pub fn save_preview(&self, mac_id: &str, jpeg: &[u8]) -> io::Result<()> {
+        let Some(name) = connection_list::preview_file_name(mac_id) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a valid Mac ID for a preview file",
+            ));
+        };
+        fs::create_dir_all(self.preview_dir())?;
+        write_atomic(&self.preview_dir().join(name), jpeg, false)
+    }
+
+    pub fn remove_preview(&self, mac_id: &str) {
+        if let Some(name) = connection_list::preview_file_name(mac_id) {
+            let _ = fs::remove_file(self.preview_dir().join(name));
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -80,6 +148,8 @@ struct PrefsFile {
     share_clipboard: bool,
     reverse_scrolling: bool,
     windows_key_is_command: bool,
+    /// "list" or "tiles"; absent (older builds) reads as the default, tiles.
+    connection_style: Option<String>,
 }
 
 impl Default for PrefsFile {
@@ -95,6 +165,7 @@ impl Preferences {
             share_clipboard: self.share_clipboard,
             reverse_scrolling: self.reverse_scrolling,
             windows_key_is_command: self.windows_key_is_command,
+            connection_style: Some(self.connect_style.as_str().to_string()),
         }
     }
 }
@@ -112,6 +183,7 @@ impl From<PrefsFile> for Preferences {
             share_clipboard: p.share_clipboard,
             reverse_scrolling: p.reverse_scrolling,
             windows_key_is_command: p.windows_key_is_command,
+            connect_style: Style::stored(p.connection_style.as_deref()),
         }
     }
 }
@@ -304,6 +376,7 @@ mod tests {
             share_clipboard: false,
             reverse_scrolling: true,
             windows_key_is_command: true,
+            connect_style: Style::List,
         };
         s.save_prefs(&p).unwrap();
         assert_eq!(s.load_prefs(), p);
@@ -311,5 +384,39 @@ mod tests {
         fs::write(s.dir().join("prefs.json"), br#"{"mute":true}"#).unwrap();
         let q = s.load_prefs();
         assert!(q.mute && q.share_clipboard);
+    }
+
+    #[test]
+    fn groups_and_previews_round_trip_and_stale_files_go() {
+        let s = Store::at(temp("groups")).unwrap();
+        assert!(s.load_groups().is_empty());
+        let mut g = HashMap::new();
+        g.insert("M1".to_string(), "Work".to_string());
+        s.save_groups(&g).unwrap();
+        assert_eq!(s.load_groups(), g);
+        // A file from an older hand edit with a blank value reads without it.
+        fs::write(s.dir().join("groups.json"), br#"{"M1":"Work","M2":"   "}"#).unwrap();
+        assert_eq!(s.load_groups(), g);
+
+        assert!(s.list_preview_files().is_empty());
+        let frame = crate::model::VideoFrame {
+            width: 2,
+            height: 2,
+            stride: 8,
+            bgra: vec![200, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255],
+            serial: 1,
+        };
+        let jpeg = preview::preview_jpeg(&frame).unwrap();
+        s.save_preview("M1", &jpeg).unwrap();
+        assert_eq!(s.list_preview_files(), vec!["M1.jpg"]);
+        let pic = s
+            .load_preview("M1", 7)
+            .expect("the stored preview reads back");
+        assert_eq!((pic.width, pic.height, pic.generation), (2, 2, 7));
+        // A Mac ID that cannot be a file name is refused, never written beside the folder.
+        assert!(s.save_preview("../x", &jpeg).is_err());
+        assert!(s.load_preview("../x", 0).is_none());
+        s.remove_preview("M1");
+        assert!(s.list_preview_files().is_empty());
     }
 }

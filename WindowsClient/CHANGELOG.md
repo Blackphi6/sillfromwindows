@@ -1,6 +1,16 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Connect screen parity (C03–C08): the list/tiles switch beside the title and in a saved
+  Mac's menu (choice stored as `connectionStyle` in `prefs.json`, tiles default); group
+  sections ("Other" for ungrouped) with a New Group dialog (Add disabled for a blank name
+  or "Other"); tiles with each saved Mac's stored last-frame picture
+  (`previews/<macID>.jpg`, at most 640 px wide, a black decode never replaces a good
+  picture) or the desktop icon; the row/tile right-click menu (Connect, Connect Remotely,
+  Group submenu, Show as List/Tiles, Remove Preview Picture, Forget). Pure rules ported
+  from iOS `ConnectionList.swift` into `connection_list.rs` with tests mirroring
+  `Tests/checks/connection-list`. Deviation: the preview is the last decoded frame at the
+  session's end, not a fresh keyframe asked for on Disconnect.
 - Packaging: the pinned FFmpeg autobuild (n8.1.3, 2026-11-08) was pruned by BtbN and 404s;
   re-pinned to autobuild-2026-12-08-12-40, n8.1.4, same DLL names, new SHA256. The package
   script now notes that the pin needs refreshing when BtbN prunes it again.

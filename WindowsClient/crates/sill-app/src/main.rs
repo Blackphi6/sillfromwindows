@@ -3,11 +3,13 @@
 
 mod app;
 mod clipboard;
+mod connection_list;
 mod controller;
 mod discovery;
 mod input;
 mod keymap;
 mod model;
+mod preview;
 mod store;
 mod theme;
 mod ui;

@@ -6,7 +6,7 @@
 //! behind a queue of two frames, audio behind a short one). The pure rules (the ledger, the
 //! reconnect schedule, which row dials where, the viewport's dedupe, the decoder's drop rule, the
 //! words) are in `controller/` with their tests.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -29,8 +29,10 @@ use sill_proto::switcher::{AppInfo, LaunchApp, StreamSource, WindowCommand, Wind
 use sill_proto::{wire, Message, MessageKind};
 
 use crate::clipboard;
+use crate::connection_list;
 use crate::discovery::Discovery;
 use crate::model::*;
+use crate::preview;
 use crate::store::Store;
 
 #[path = "controller/feed.rs"]
@@ -425,6 +427,10 @@ struct Controller {
     identity: Option<DeviceIdentity>,
     macs: Vec<SavedMac>,
     prefs: Preferences,
+    /// A saved Mac's group, by Mac ID (ConnectionList.swift `Sill.macGroups`).
+    groups: HashMap<String, String>,
+    /// Counts stored previews, so a replaced picture re-uploads its tile texture.
+    preview_generation: u64,
     device_name: String,
     discovery: Discovery,
     gen: u64,
@@ -502,6 +508,24 @@ impl Controller {
         };
         let macs = store.as_ref().map(|s| s.load_macs()).unwrap_or_default();
         let prefs = store.as_ref().map(|s| s.load_prefs()).unwrap_or_default();
+        let groups = store.as_ref().map(|s| s.load_groups()).unwrap_or_default();
+        // The kept pictures: a style change never deletes one (ConnectionList.swift
+        // `previewPlan`), only the files of Macs no longer saved go.
+        let mut previews: HashMap<String, Picture> = HashMap::new();
+        if let Some(s) = &store {
+            let saved_ids: HashSet<String> = macs.iter().map(|m| m.mac_id.clone()).collect();
+            let files = s.list_preview_files();
+            let plan = connection_list::preview_plan(prefs.connect_style, &files, &saved_ids);
+            for f in &plan.delete {
+                let _ = std::fs::remove_file(s.preview_dir().join(f));
+            }
+            for (i, id) in plan.show.iter().enumerate() {
+                if let Some(pic) = s.load_preview(id, i as u64 + 1) {
+                    previews.insert(id.to_string(), pic);
+                }
+            }
+        }
+        let preview_generation = previews.len() as u64;
         let identity = match store.as_ref().map(|s| s.identity()) {
             Some(Ok(i)) => Some(i),
             Some(Err(e)) => {
@@ -547,6 +571,8 @@ impl Controller {
             identity,
             macs,
             prefs,
+            groups,
+            preview_generation,
             device_name,
             discovery,
             gen: 0,
@@ -588,6 +614,9 @@ impl Controller {
             m.device_name = c.device_name.clone();
             m.prefs = c.prefs.clone();
             m.connect.status = IDLE_STATUS.into();
+            m.connect.style = c.prefs.connect_style;
+            m.connect.groups = c.groups.clone();
+            m.connect.previews = previews;
         });
         c
     }
@@ -658,6 +687,9 @@ impl Controller {
             Command::PairWithCode { addr, code } => self.pair_code(&addr, &code),
             Command::PairWithLink(link) => self.pair_link(&link),
             Command::Forget(id) => self.forget(&id),
+            Command::SetConnectStyle(style) => self.set_connect_style(style),
+            Command::SetGroup { mac_id, group } => self.set_group(&mac_id, group.as_deref()),
+            Command::RemovePreview(id) => self.remove_preview(&id),
             Command::Disconnect => self.disconnect(),
             Command::Pick(source) => {
                 self.user_chose = true;
@@ -994,11 +1026,88 @@ impl Controller {
         self.set_status(status);
     }
 
+    /// The switch beside the title, or a saved Mac's menu: stores the other style, the person's
+    /// choice from then on (ConnectionList.swift `toggleStyle`). The kept pictures stay on disk
+    /// either way; the tiles show them again at once when tiles come back.
+    fn set_connect_style(&mut self, style: connection_list::Style) {
+        self.prefs.connect_style = style;
+        if let Some(s) = &self.store {
+            let _ = s.save_prefs(&self.prefs);
+        }
+        let prefs = self.prefs.clone();
+        self.update(|m| {
+            m.prefs = prefs;
+            m.connect.style = style;
+        });
+    }
+
+    /// The Group submenu: puts a saved Mac in a group, or in none (ConnectionList.swift
+    /// `settingGroup`). Only a saved Mac has a group; a row of no saved Mac has no menu.
+    fn set_group(&mut self, mac_id: &str, group: Option<&str>) {
+        if !self.macs.iter().any(|m| m.mac_id == mac_id) {
+            return;
+        }
+        self.groups = connection_list::setting_group(group, mac_id, &self.groups);
+        if let Some(s) = &self.store {
+            let _ = s.save_groups(&self.groups);
+        }
+        let groups = self.groups.clone();
+        self.update(|m| m.connect.groups = groups);
+    }
+
+    /// "Remove Preview Picture": the file goes, and the tile falls back to the desktop icon.
+    /// (Forget does the same for its Mac, below.)
+    fn remove_preview(&mut self, mac_id: &str) {
+        if let Some(s) = &self.store {
+            s.remove_preview(mac_id);
+        }
+        let mac_id = mac_id.to_string();
+        self.update(|m| {
+            m.connect.previews.remove(&mac_id);
+        });
+    }
+
+    /// A session's end keeps a picture of the Mac's screen for its tile (ConnectionList.swift
+    /// `takesPreview`): only while tiles show, only for a saved Mac, and only when the last
+    /// decoded frame is not black — a black decode never replaces a good picture, so the old
+    /// file stays. The picture is the last decoded frame, not a fresh keyframe asked for on
+    /// Disconnect (see connection_list.rs).
+    fn keep_preview(&mut self, mac: &SavedMac) {
+        if !connection_list::takes_preview(self.prefs.connect_style, true) {
+            return;
+        }
+        let jpeg = match self.video.lock() {
+            Ok(slot) => match slot.as_ref() {
+                Some(frame) => preview::preview_jpeg(frame),
+                None => None,
+            },
+            Err(_) => None,
+        };
+        let Some(jpeg) = jpeg else {
+            return;
+        };
+        let Some(s) = &self.store else {
+            return;
+        };
+        if s.save_preview(&mac.mac_id, &jpeg).is_err() {
+            return;
+        }
+        self.preview_generation += 1;
+        let gen = self.preview_generation;
+        if let Some(pic) = s.load_preview(&mac.mac_id, gen) {
+            let mac_id = mac.mac_id.clone();
+            self.update(|m| {
+                m.connect.previews.insert(mac_id, pic);
+            });
+        }
+    }
+
     fn disconnect(&mut self) {
         self.gen += 1; // a dial under way is forgotten
         self.dialing = false;
         self.reconnect = None;
         if let Some(live) = self.live.take() {
+            self.keep_preview(&live.mac);
             live.session.close();
         }
         self.after_session_end();
@@ -1022,9 +1131,19 @@ impl Controller {
             self.disconnect();
         }
         self.macs.retain(|m| m.mac_id != mac_id);
+        // Forget deletes the Mac's own picture and drops its group (ConnectionList.swift
+        // `previewPlan` / `settingGroup`: a forgotten Mac has no tile and no section).
+        self.groups.remove(mac_id);
         if let Some(s) = &self.store {
             let _ = s.save_macs(&self.macs);
+            let _ = s.save_groups(&self.groups);
+            s.remove_preview(mac_id);
         }
+        let mac_id = mac_id.to_string();
+        self.update(|m| {
+            m.connect.previews.remove(&mac_id);
+            m.connect.groups.remove(&mac_id);
+        });
     }
 
     fn start_ask(&mut self, name: String, target: String) {
@@ -1565,6 +1684,7 @@ impl Controller {
     fn on_closed(&mut self, reason: CloseReason) {
         let Some(live) = self.live.take() else { return };
         eprintln!("session: {} closed: {reason:?}", live.mac.name);
+        self.keep_preview(&live.mac);
         self.after_session_end();
         if reason == CloseReason::Requested {
             return;

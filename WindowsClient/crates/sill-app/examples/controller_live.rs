@@ -8,12 +8,16 @@
 
 #[path = "../src/clipboard.rs"]
 mod clipboard;
+#[path = "../src/connection_list.rs"]
+mod connection_list;
 #[path = "../src/controller.rs"]
 mod controller;
 #[path = "../src/discovery.rs"]
 mod discovery;
 #[path = "../src/model.rs"]
 mod model;
+#[path = "../src/preview.rs"]
+mod preview;
 #[path = "../src/store.rs"]
 mod store;
 
