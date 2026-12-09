@@ -3,11 +3,13 @@
 #   Sill.exe, FFmpeg's LGPL shared libraries beside it (loaded at run time, never linked), their
 #   licence, and a short read-me. Cross-compiles from Linux or macOS with cargo-zigbuild (Zig's
 #   bundled mingw-w64); on Windows itself run `cargo build --release -p sill-app` instead.
-# FFmpeg is pinned: BtbN's FFmpeg-Builds autobuild-2026-11-08-12-35, n8.1.3, win64 LGPL shared.
+# FFmpeg is pinned: BtbN's FFmpeg-Builds autobuild-2026-12-08-12-40, n8.1.4, win64 LGPL shared.
+# BtbN prunes old autobuild releases (a few weeks), so when this URL starts 404ing, re-pin to a
+# current autobuild of the same 8.1 branch and update FF_SHA (the DLL names have been stable).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FF_URL=https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-08-12-35/ffmpeg-n8.1.3-34-ga35157abb9-win64-lgpl-shared-8.1.zip
-FF_SHA=f2ff0b5756af156ca291da018c3cc1985fc43041388e09a5b0bd9901faa511b3
+FF_URL=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-n8.1.4-6-gb017be31ff-win64-lgpl-shared-8.1.zip
+FF_SHA=9ad71ca0c687150d5fd831acd5a775722d8824f531fbdb84e2bea47bf06fbb33
 FF_ZIP=target/ffmpeg-win64-lgpl-shared-8.1.zip
 OUT=target/dist/Sill-windows-x64
 TARGET=x86_64-pc-windows-gnu
@@ -17,7 +19,7 @@ echo "== Sill.exe (release, $TARGET)"
 cargo zigbuild --release -p sill-app --target "$TARGET"
 
 if ! echo "$FF_SHA  $FF_ZIP" | sha256sum -c --status 2>/dev/null; then
-  echo "== FFmpeg 8.1.3 LGPL shared (pinned)"
+  echo "== FFmpeg 8.1.4 LGPL shared (pinned)"
   mkdir -p target
   curl -fsSL -o "$FF_ZIP" "$FF_URL"
   echo "$FF_SHA  $FF_ZIP" | sha256sum -c -
