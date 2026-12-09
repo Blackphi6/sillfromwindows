@@ -75,19 +75,22 @@ cargo build --release -p sill-app
   membership the VM sandbox refuses (proven with a raw-socket probe) — the same suite passes
   296/296 on the Windows runner at the 0.7.0 sync (GitHub Actions run 48272699268 on
   Blackphi6/sillfromwindows, branch `sync-0.7.0`, fmt/clippy/release build green too); the
-  connect-screen-parity branch (312 tests) still awaits its Windows CI run because this VM
-  generation blocks the git push (see HANDOFF Next work #1). The live check connected to the author's Mac Mini, streamed the
+  connect-screen-parity branch now passes **312/312 on the Windows runner** too
+  (GitHub Actions run 48288408004, 2026-12-09 — the VM's mDNS sandbox failure does
+  not occur on the real runner; installer artifact `Sill-windows-x64-setup`). The live check connected to the author's Mac Mini, streamed the
   Desktop, and showed the new bar and Settings.
 
 ## Just landed
 
-0. **Connect screen parity (2026-12-09, branch `connect-screen-parity`, commit `a5e6d4e7`).**
+0. **Connect screen parity (2026-12-09, branch `connect-screen-parity`, commits `a5e6d4e7` + `cbb0dff8`).**
    Tiles/list switch (persisted), group sections + New Group dialog, last-frame preview
    per saved Mac, full row/tile context menu. VM checks green (fmt, clippy, 311/312
    tests); mock screenshots `docs/windows-client/screenshots/connect-tiles.png` and
-   `connect-groups.png`. Push + Windows CI still pending: this VM generation blocks
-   GitHub git-push/API egress (curl 56 / HTTP 403); retry the push on the next
-   generation. See PLAN.md Unit D and matrix C03–C08.
+   `connect-groups.png`. Pushed to Blackphi6/sillfromwindows 2026-12-09 20:08 JST;
+   Windows CI **all green** — GitHub Actions run 48288408004
+   (https://github.com/Blackphi6/sillfromwindows/actions/runs/48288408004), check
+   19m17s / package 7m34s, **312/312 tests**, installer artifact
+   `Sill-windows-x64-setup`. See PLAN.md Unit D and matrix C03–C08.
 1. **The 0.7.0 sync (2026-12-09, branch `sync-0.7.0`).** Upstream `main` `2870b67` merged clean
    (backup tag `backup/pre-0.7.0-sync-2026-12-09`). The 0.7.0 wire is in sill-proto: the file
    kinds 34/49 with the FileFlow windows, the Mac's name cleaning, SHA-256 checks and pure
@@ -115,7 +118,7 @@ cargo build --release -p sill-app
    the app work is: send `Hello.files`, offer files dropped onto the stream window, save
    received files, and surface progress/refusals in the stream UI. Needs a live 0.7.0 Mac to
    verify against.
-1. **Connect screen parity — done in code 2026-12-09, push + Windows CI pending.**
+1. **Connect screen parity — done 2026-12-09, push + Windows CI green.**
    The iPad's connect screen is now ported: tiles/list switch (persisted as
    `connectionStyle` in `prefs.json`, tiles default), group sections and naming
    (`groups.json`, New Group dialog), the last-frame preview per saved Mac
@@ -125,14 +128,14 @@ cargo build --release -p sill-app
    as they were). Pure rules in `WindowsClient/crates/sill-app/src/connection_list.rs`
    (mirroring `Tests/checks/connection-list`) and the picture in `src/preview.rs`;
    mock cases `connect-tiles` / `connect-groups` with screenshots in
-   `docs/windows-client/screenshots/`. Branch `connect-screen-parity`, commit
-   `a5e6d4e7`; VM checks green (fmt, clippy `-D warnings`, tests 311/312 — only the
+   `docs/windows-client/screenshots/`. Branch `connect-screen-parity`, commits
+   `a5e6d4e7` + `cbb0dff8`; VM checks green (fmt, clippy `-D warnings`, tests 311/312 — only the
    known mDNS sandbox failure). Deviations: the preview is the last decoded frame
    at the session's end, not a fresh keyframe asked for on Disconnect; the Group
-   menu is a submenu. **Still open: the push and the Windows CI run** — this VM
-   generation blocks GitHub git-push/API egress (push curl 56 / HTTP 403); retry
-   `git push -u mine connect-screen-parity` on the next generation, then watch the
-   run and record it in PLAN.md. Matrix rows C03–C08.
+   menu is a submenu. **Pushed and Windows CI green 2026-12-09** — GitHub Actions
+   run 48288408004, 312/312 tests, installer artifact `Sill-windows-x64-setup`.
+   What remains for this unit is a live pairing/stream check on real hardware
+   (see the outstanding list in PLAN.md). Matrix rows C03–C08.
 2. **Pair This PC… over the stream** (upstream kind 21, iOS `PairingOverlay.swift`, plan W-37). Add
    the Settings row and the overlay; the connect screen's pairing path can be reused. It needs the
    host's code display and the 12-digit entry.
