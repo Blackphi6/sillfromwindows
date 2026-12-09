@@ -1,6 +1,6 @@
 # Handoff: Sill for Windows
 
-Last updated: 2026-11-21. This file is the current state for whoever picks the work up next; the
+Last updated: 2026-12-09. This file is the current state for whoever picks the work up next; the
 durable rules are in [`AGENTS.md`](AGENTS.md), and the plan is
 [`docs/windows-client-plan.md`](docs/windows-client-plan.md).
 
@@ -15,7 +15,9 @@ folders and the credit/agent docs, so syncing upstream is a normal merge.
 
 - Fork: https://github.com/yravg/sillfromwindows
 - Upstream: https://github.com/Saffsanity/sill
-- Upstream base at the last sync: `c33d105` (2026-11-20, Sill 0.6.3)
+- Upstream base at the last sync: `2870b67` (2026-12-08, Sill 0.7.0)
+- Working fork for the 0.7.0 sync and the Windows CI: https://github.com/Blackphi6/sillfromwindows
+  (branch `sync-0.7.0` off `windows-ci-verify`; the `windows-client` workflow runs there)
 - Last feature commit at the time of writing: `bc1bd5e` (the commit that adds this file comes after)
 - Branch: `main`; `upstream` remote is set to the GitHub URL.
 
@@ -67,13 +69,24 @@ cargo build --release -p sill-app
   `Goodbye.restarting` (one-click update) already shows the Mac's message and reconnects through the
   unknown-reason path. `Hello.offConsoleView` is not sent, so the host treats this client as an
   older device (locked list without windows).
-- **Checks:** `cargo test --workspace` passes (288 tests at the last run), `cargo fmt --check` and
-  `cargo clippy --workspace --all-targets -- -D warnings` are clean, and `cargo build --release -p
-  sill-app` succeeds. The live check connected to the author's Mac Mini, streamed the Desktop, and
-  showed the new bar and Settings.
+- **Checks:** `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are
+  clean, and `cargo build --release -p sill-app` succeeds. `cargo test --workspace` is 296 tests:
+  295 pass in the Linux VM; the one failure is the mDNS live-browse test, which needs multicast
+  membership the VM sandbox refuses (proven with a raw-socket probe) — the same suite passed
+  289/289 on the Windows runner for the 0.6.3 base (GitHub Actions run 48260410852 on
+  Blackphi6/sillfromwindows). The live check connected to the author's Mac Mini, streamed the
+  Desktop, and showed the new bar and Settings.
 
 ## Just landed
 
+0. **The 0.7.0 sync (2026-12-09, branch `sync-0.7.0`).** Upstream `main` `2870b67` merged clean
+   (backup tag `backup/pre-0.7.0-sync-2026-12-09`). The 0.7.0 wire is in sill-proto: the file
+   kinds 34/49 with the FileFlow windows, the Mac's name cleaning, SHA-256 checks and pure
+   sender/receiver engines (`files.rs`, unit-tested round trip); the Virtual Desktop settings
+   fields and state; clipboard generation-2 types and the 12 MiB cap (this client stays
+   generation 1); kinds 45/50 named. The Settings panel shows the Virtual Desktop switches
+   (mock case `settings-vdesk`). The app does not drive files yet — `Hello.files` is unset.
+   See `docs/windows-client/upstream-sync.md` and protocol-spec section 11.
 1. The dark-picture fix: the video texture is `Bgra8Unorm` (egui's shader does the sRGB work);
    `Bgra8UnormSrgb` decoded it twice.
 2. The repository synced to upstream `main` `c33d105` (Sill 0.6.3), with the old history preserved
@@ -89,6 +102,10 @@ cargo build --release -p sill-app
 
 ## Next work, in priority order
 
+0. **Drive the file wire (0.7.0).** sill-proto's sender/receiver engines are done and tested;
+   the app work is: send `Hello.files`, offer files dropped onto the stream window, save
+   received files, and surface progress/refusals in the stream UI. Needs a live 0.7.0 Mac to
+   verify against.
 1. **Connect screen parity.** The iPad's connect screen is not fully ported: tiles/list switch,
    group sections and naming, the last-frame preview per saved Mac (a stored keyframe), the row/tile
    context menu (Connect, Connect Remotely, group, list/tiles, remove preview, Forget), and the
@@ -105,11 +122,14 @@ cargo build --release -p sill-app
 5. **Accessibility and Windows conventions.** Narrator/UI Automation names and notifications,
    keyboard focus rings and reachability, high contrast, 200% scaling. The buttons and switches have
    accesskit roles now; the picture and overlays need a pass. Plan W-28.
-6. **Ship.** No installer, signing or `sill://` handler yet (stage 4, W-40–W-45). The exe is
-   unsigned, so SmartScreen warns. The package script exists in `WindowsClient/scripts/`.
+6. **Ship.** The Inno Setup script (`WindowsClient/Sill.iss`) and the package script exist and
+   register the `sill://` handler per-user; the exe is unsigned (no certificate yet), so
+   SmartScreen warns. Verifying the install → launch → uninstall cycle on the Windows CI
+   runner is in progress on the Blackphi6 fork.
 7. **Maintenance.** Sync upstream when Sill for Mac moves (see
-   `docs/windows-client/upstream-sync.md`); a monthly check is enough. Add a Windows CI workflow
-   (fmt, clippy, tests without FFmpeg fixtures, release build) if the GitHub Actions bill allows.
+   `docs/windows-client/upstream-sync.md`); a monthly check is enough. A Windows CI workflow
+   (fmt, clippy, tests, release build) runs on the Blackphi6 fork
+   (`.github/workflows/windows-client.yml`); upstream it if the Actions bill allows.
 8. **Quality, if asked.** The live Mac is classified as *away* (Tailscale) and runs Low · 4 Mbps;
    the host says the link cannot carry a steady picture even at Low. The client now shows that
    callout; raising the away preset is a host/link decision, not a client default. Do not silently

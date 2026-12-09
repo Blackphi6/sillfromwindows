@@ -1,6 +1,6 @@
 # Sill wire protocol: what a non-Apple device client (Rust, rustls, mdns-sd, FFmpeg) needs
 
-Source of truth: the repo at /home/user/dev/sillfromwindows (read-only, main-era 0.6.x, SillProtocol 1). Paths are relative to it.
+Source of truth: the repo at /home/user/dev/sillfromwindows (read-only, main-era 0.7.0, SillProtocol 1). Paths are relative to it.
 Everything below is read from code unless marked UNCLEAR. Scripts/sillclient.py (a Python device client that speaks to the real Swift host over TLS 1.3 with an OpenSSL certificate) is the best executable reference; where it confirms a byte I say "confirmed by sillclient".
 
 Conventions: BE = big endian. "JSON" = Swift JSONEncoder/Decoder defaults (no key sorting needed, nil Optionals are OMITTED on encode and accepted as absent or null on decode, Data = standard base64 with padding, Double fields accept 1 or 1.0, Int fields: emit integers without a decimal point, since 60.0 for an Int field is UNCLEAR in JSONDecoder; Sources/StreamProtocol/Switcher.swift:179-187 Wire.encode/decode are plain JSONEncoder/JSONDecoder).
@@ -21,7 +21,7 @@ An unknown kind is skipped by length (StreamMessage.swift:143-145); keep reading
 ### 1.2 Size caps (StreamMessage.swift:107-117)
 - device -> host any message: <= 1 MiB (1<<20); the host CLOSES the connection if a header announces more (StreamServer.swift:1459-1463).
 - pairing connection kind 19: <= 4096 bytes (`maxPairingPayload`), Door.swift:392.
-- host -> device: kind 1 (frame) <= 32 MiB; every other kind <= 4 MiB (MessageReader.swift:86 in the device; mirror this).
+- host -> device: kind 1 (frame) <= 32 MiB; every other kind <= 4 MiB (MessageReader.swift:86 in the device; mirror this). 0.7.0 exception: kind 32 (clipboard) <= 12 MiB (`StreamMessage.maxClipboardPayload`), so a clipboard image fits; the host only sends that much to a device whose kind 32 said `accepts: 2` (see 7.3 and section 11).
 - audio (kind 43) reader caps, part of the compat floor: type-1 payload <= 4096, type-2 payload <= 16384 (Audio.swift:142-143).
 
 ### 1.3 Kinds (StreamMessage.swift:5-95)
@@ -57,9 +57,13 @@ An unknown kind is skipped by length (StreamMessage.swift:143-145); keep reading
 | 27 | fetchMenu | D->H | JSON FetchMenu (7.4) |
 | 28 | gesture | D->H | JSON `{"gesture":"swipeUp","fingers":3}` (7.6) |
 | 32 | clipboard | both | JSON Clipboard (7.3) |
+| 34 | fileChunk | both | binary FileChunk (section 11) |
 | 43 | audio | H->D | binary, type byte first (7.7) |
 | 44 | keyframeRequest | D->H | empty (5.4) |
-29-31, 33-42 are unused by this host (reserved to another client). Never send them.
+| 45 | pen | D->H | JSON PenEvent; Apple Pencil only, this client never sends it (section 11) |
+| 49 | fileTransfer | both | JSON FileTransfer (section 11) |
+| 50 | cursorKind | H->D | JSON CursorKind; informational, this client ignores it (section 11) |
+29-31, 33, 35-42, 46, 48 are unused by this host (reserved to another client). Never send them.
 
 ### 1.4 Video (kinds 0 and 1)
 Parameter sets, kind 0 (StreamMessage.swift:154-191): `nalLen UInt8 (4)`, `count UInt8`, then count x (`len UInt16 BE`, bytes). The sets are raw HEVC NAL units WITHOUT start codes, in VideoToolbox order (expected VPS(32), SPS(33), PPS(34); HEVCEncoder.swift:525-541; the NAL type of each is in its first 2 header bytes, do not rely on order, classify by `(b0>>1)&0x3f`).
@@ -71,9 +75,9 @@ FFmpeg: either (a) build an hvcC extradata from VPS/SPS/PPS with length size 4 a
 ```
 {"macName":String,"windows":[{"id":UInt32,"title":String,"appName":String,"bundleID":String,"width":Int,"height":Int}],
  "active": StreamSource, "launchID":String?, "hostVersion":String?, "protocol":Int?, "gestures":Int?, "clipboard":Int?,
- "keyRepeat":Int?, "locked":Bool?, "offConsole":Bool?}
+ "keyRepeat":Int?, "locked":Bool?, "offConsole":Bool?, "desktopVirtual":Int?, "files":Int?}
 ```
-Sent right on connect and on every change. `gestures`>=1: host takes kind 28. `clipboard`>=1: host takes kind 32 text (absent when the Mac's Share Clipboard is off). `keyRepeat`>=1: send hardware keyboard characters as `key` events (the host auto-repeats a held key). `locked`: Mac locked, no windows, host streams a black placeholder.
+Sent right on connect and on every change. `gestures`>=1: host takes kind 28. `clipboard`>=1: host takes kind 32 text (absent when the Mac's Share Clipboard is off). `keyRepeat`>=1: send hardware keyboard characters as `key` events (the host auto-repeats a held key). `locked`: Mac locked, no windows, host streams a black placeholder. 0.7.0: `desktopVirtual` = which Desktop stop (from 1) is the Virtual Desktop; `files`>=1: the Mac takes files from this device, 2 = it also answers a `pick` (section 11).
 
 ### 1.6 StreamSource (Switcher.swift:4-8) Swift enum with associated values, synthesized Codable. Confirmed by sillclient.py:191-195:
 - none: `{"none":{}}`  desktop: `{"desktop":{}}`  window: `{"window":{"_0":123}}`
@@ -81,7 +85,7 @@ The same shape is used inside WindowList.active.
 The host starts streaming ONLY after the device picks (kind 6). The iOS client sends `{"desktop":{}}` by itself when the first list says nothing streams (StreamClient.swift: autoDesktop). A Windows client must do the same.
 
 ### 1.7 Viewport (kind 9) Viewport.swift:11-27, bounds 45-96
-`{"width":Double,"height":Double,"scale":Double?,"localCursor":Bool?,"fps":Int?}`; width/height 1..16384 points, scale 0.25..4 or omitted (omitted = leave Mac window alone), fps = wanted rate (host clamps to >=24 and its max; 60 or 120). Out-of-range or non-decoding payload is refused whole with a log line. localCursor is legacy; host never draws the Mac cursor in the video and streams its shape (kind 14). Send once after the first window list and again on resize. sillclient sends `{"width":1117,"height":642,"scale":null,"fps":60}` (sillclient.py:714).
+`{"width":Double,"height":Double,"scale":Double?,"localCursor":Bool?,"fps":Int?,"room":{"width":Double,"height":Double}?,"screen":{"pixelWidth":Int,"pixelHeight":Int,"scale":Double,"phone":Bool}?}`; width/height 1..16384 points, scale 0.25..4 or omitted (omitted = leave Mac window alone), fps = wanted rate (host clamps to >=24 and its max; 60 or 120). Out-of-range or non-decoding payload is refused whole with a log line. localCursor is legacy; host never draws the Mac cursor in the video and streams its shape (kind 14). Send once after the first window list and again on resize. sillclient sends `{"width":1117,"height":642,"scale":null,"fps":60}` (sillclient.py:714). 0.7.0: `room` (the space the panel floats in) and `screen` (the device's own screen) are iOS layout inputs; this client sends neither.
 
 ### 1.8 ClientStats (kind 12) Viewport.swift:107-128
 `{"fps":Int,"frameAgeMs":Int,"rttMs":Int,"device":String,"frameAgeMaxMs":Int?,"rttMaxMs":Int?,"audioBehindMs":Int?,"audioLate":Int?}` -1 = no sample. Optional for correctness (host only logs it) but needed for the Mac's menu card.
@@ -198,13 +202,14 @@ Pointer: left/right buttons only; there is no middle button or move-with-button-
 ## 7. Other kinds
 
 ### 7.1 Settings (16/17) HostSettings.swift:64-308
-Kind 16 H->D (sent after the list, on change, and as reply with `answering`): `{"settings":{"maxFPS":Int,"bitrate":Int,"captureScale":Double,"prioritizeSpeed":Bool,"virtualDisplay":Bool,"directWireless":Bool?,"sendAudio":Bool?},"persistent":Bool,"virtualDisplayAvailable":Bool,"virtualDisplayNote":String?,"softwareEncoder":Bool,"stream":{"width":Int,"height":Int,"fps":Int,"mbps":Int,"onVirtualDisplay":Bool}?,"answering":Int?,"away":{homeBitrate,homeCaptureScale,awayBitrate,awayCaptureScale,thisConnectionAway,awayRunning}?,"link":{"state":"behind"|"stalled","withheldPerSecond":Int,"bitrate":Int,"carriedKbps":Int?,"suggestedBitrate":Int?,"suggestedCaptureScale":Double?}?,"audioNote":String?,"sessionPaired":Bool?}`.
-Kind 17 D->H: `{"token":Int?,"maxFPS":Int?,"bitrate":Int?,"captureScale":Double?,"prioritizeSpeed":Bool?,"virtualDisplay":Bool?,"directWireless":Bool?,"sendAudio":Bool?}` only the changed fields, absolute values, token strictly increasing per process; reply 16 carries `answering`=token. Allowed values: maxFPS 60|120; captureScale 2|1; bitrate 4000000,8000000,15000000,25000000,40000000,80000000,150000000 (per 60 fps; Low..Extreme); a value outside is refused (reply shows old). directWireless only from a paired session at home (sessionPaired true). Max 4 changes/s/connection. Don't send before the first kind 16 arrived (older Macs never send one).
+Kind 16 H->D (sent after the list, on change, and as reply with `answering`): `{"settings":{"maxFPS":Int,"bitrate":Int,"captureScale":Double,"prioritizeSpeed":Bool,"virtualDisplay":Bool,"directWireless":Bool?,"sendAudio":Bool?,"virtualDesktop":Bool?,"virtualDesktopApps":Bool?},"persistent":Bool,"virtualDisplayAvailable":Bool,"virtualDisplayNote":String?,"softwareEncoder":Bool,"stream":{"width":Int,"height":Int,"fps":Int,"mbps":Int,"onVirtualDisplay":Bool}?,"answering":Int?,"away":{homeBitrate,homeCaptureScale,awayBitrate,awayCaptureScale,thisConnectionAway,awayRunning}?,"link":{"state":"behind"|"stalled","withheldPerSecond":Int,"bitrate":Int,"carriedKbps":Int?,"suggestedBitrate":Int?,"suggestedCaptureScale":Double?}?,"audioNote":String?,"sessionPaired":Bool?,"virtualDesktopState":{"available":Bool,"note":String?,"shown":Bool,"size":String?,"hz":Int?}?}`.
+Kind 17 D->H: `{"token":Int?,"maxFPS":Int?,"bitrate":Int?,"captureScale":Double?,"prioritizeSpeed":Bool?,"virtualDisplay":Bool?,"directWireless":Bool?,"sendAudio":Bool?,"virtualDesktop":Bool?,"virtualDesktopApps":Bool?}` only the changed fields, absolute values, token strictly increasing per process; reply 16 carries `answering`=token. Allowed values: maxFPS 60|120; captureScale 2|1; bitrate 4000000,8000000,15000000,25000000,40000000,80000000,150000000 (per 60 fps; Low..Extreme); a value outside is refused (reply shows old). directWireless only from a paired session at home (sessionPaired true). Max 4 changes/s/connection. Don't send before the first kind 16 arrived (older Macs never send one). 0.7.0: `virtualDesktop`/`virtualDesktopApps` (section 11) are taken only from a paired session (`sessionPaired` true); `virtualDesktopState.size` is `"1218x800@2"` (points x points @ scale).
 
 ### 7.2 Kind 14 cursor shape: 16 bytes of 4 x Float32 BE (hotspot x,y, size w,h in Mac points) then PNG (usually 2x). Draw your own cursor from kind 26/pointer input; the Mac's cursor is not in the video.
 
 ### 7.3 Clipboard (32) Clipboard.swift, ClipboardPolicy.swift
-JSON `{"text":String?,"image":base64?,"stop":Bool?}` (nil omitted). Only if the window list `clipboard`>=1. D->H: any kind 32 subscribes (send `{}` at connect while the user's Share Clipboard is on), `{"text":"..."}` sets the Mac's clipboard, `{"stop":true}` unsubscribes. H->D: `{"text":...}` copies. Text <= 262144 bytes UTF-8, whole JSON <= 1 MiB; host rate 4/s per device. Never send `image`. "Receipt": a ping with a 16-byte random payload; the pong with that payload means the Mac has processed everything sent before (ClipboardPolicy.swift:333).
+JSON `{"text":String?,"image":base64?,"stop":Bool?,"accepts":Int?}` (nil omitted). Only if the window list `clipboard`>=1. D->H: any kind 32 subscribes (send `{}` at connect while the user's Share Clipboard is on), `{"text":"..."}` sets the Mac's clipboard, `{"stop":true}` unsubscribes. H->D: `{"text":...}` copies. Text <= 262144 bytes UTF-8, whole JSON <= 1 MiB; host rate 4/s per device. "Receipt": a ping with a 16-byte random payload; the pong with that payload means the Mac has processed everything sent before (ClipboardPolicy.swift:333).
+0.7.0 generation 2: a device whose subscription says `accepts: 2` also takes images: H->D `{"image":base64}` (PNG or JPEG by magic bytes, <= 8 MiB of image, whole kind 32 <= 12 MiB), and may itself send `image` to set the Mac's clipboard. **This client stays generation 1**: it never sends `accepts` or `image`, so the 0.6.x rule "never send image" still holds here; the wire types and the 12 MiB device-side cap are in `sill-proto` for the day it opts in.
 
 ### 7.4 Menus (24/25/27) MacMenu.swift
 Subscribe: kind 27 `{"token":N}` (no id) once per connection; host then pushes kind 24 `{"version":Int,"app":String,"bundleID":String,"menus":[MacMenuItem]}` (top level) whenever it changes. Fetch a menu's items: kind 27 `{"version":V,"id":"2","title":"File","token":N}` -> kind 24 `{"answering":N,"menu":"File","items":[...],"more":Int?,"stale":Bool?,"note":String?}`. Choose: kind 25 `{"version":V,"id":"2.9","title":"Save","token":N}` -> kind 24 `{"answering":N,"pressed":Bool,"note":..}`. MacMenuItem = `{"id":String,"title":String,"separator":Bool?,"enabled":Bool?,"mark":String?,"key":String?(shortcut as text, e.g. "⇧⌘S"),"submenu":Bool?}`. id = path of child indexes "2.9" valid only within one `version`; host acts only if the item still has the shown title; only a subscriber is served; 20 fetches and 4 presses per second. All fields optional. Menu button logic and timeouts: iOSClient/MacMenuState.swift (not read in full; UNCLEAR on exact timeout beyond max(4 s, 4 x RTT) per CLAUDE.md).
@@ -259,3 +264,48 @@ older Windows build skips the kinds and ignores the JSON fields it does not know
   JSON; serde ignores them until the client implements kind 47.
 
 The rest of 0.6.1–0.6.3 is host- or iOS-side; the wire and TLS are unchanged.
+
+## 11. Upstream 0.7.0 additions (synced 2026-12-09)
+
+Additive again: protocol stays 1, minimum device version stays "0". Sources:
+`Sources/StreamProtocol/{Files,FilePolicy,Clipboard,Settings,VirtualDesktopWords}.swift`,
+`Sources/SillHost/{FileReception,FileDrop,HostClipboard}.swift`, `iOSClient/File*.swift`.
+
+- **Files, device <-> Mac (kinds 34 + 49).** A device offers files with kind 49
+  `{"op":"offer","transfer":<id>,"files":[{"id":<u32>,"name":String,"size":Int,"type":String?}],"drop":{"x":Double,"y":Double}?}`;
+  the Mac answers `{"op":"answer","accept":Bool}` (or refuses with `reason`); the device then
+  sends the files one at a time as kind 34 chunks and ends each with kind 49
+  `{"op":"end","file":<id>,"offset":<total>,"sha256":<base64url unpadded>}`; the Mac acks
+  progress (`{"op":"ack","file":<id>,"offset":<n>}`), and finishes with
+  `{"op":"done","kept":[names],"place":String}`. Either side may `{"op":"cancel","reason":...}`
+  (`cancelled|damaged|tooLarge|refused`). `{"op":"pick"}` (device->Mac, drop point) asks the Mac
+  to offer files back; the Mac's own offer then arrives as kind 49 with its files, and the
+  device answers. Kind 34 payload: `id UInt32 BE, nameLen UInt16 BE, name UTF-8, total UInt64 BE,
+  offset UInt64 BE, bytes` — one part of one file, <= 512 KiB on the wire (senders send <= 64 KiB).
+  Kind 49 JSON <= 512 KiB. Gating: the host sends kinds 34/49 only to a device whose hello says
+  `files` (`Hello.files`, Int); a device sends them only to a host whose window list says
+  `files` (>= 1; 2 = answers `pick`), and only on a session the host calls paired. Flow control
+  (`FilePolicy.FileFlow`): send a part only while in-flight bytes are 0 or stay within the
+  window — 512 KiB home idle, 128 KiB shared, 64 KiB tight. Names are cleaned on receipt
+  (`FileNames.clean`: NUL/`/`/`:` -> `-`, control/format characters dropped, trimmed, trailing
+  dots off, a leading dot becomes the prefix "File", empty becomes "File", cut to 200 UTF-8
+  bytes keeping a 1–16 byte extension; duplicates get "base 2.ext", "base 3.ext", …).
+  **This client**: the whole wire — kinds, JSON, flow, name cleaning, SHA-256, and the pure
+  sender/receiver engines — is implemented and unit-tested in `sill-proto/src/files.rs`, but the
+  app does not drive it yet: the hello sends no `files`, so no host offers or accepts files.
+  Wiring it into the UI (drag-and-drop onto the stream, a files button) is the follow-up.
+- **Virtual Desktop controls (16/17).** `settings.virtualDesktop` / `virtualDesktopApps`
+  (7.1): a desktop of the Mac's own after its screens; the window list's `desktopVirtual`
+  names its stop, so the existing Desktop stepping reaches it. The Settings panel shows the
+  two switches only when the Mac's settings carry the fields, disabled unless the session is
+  paired, with the Mac's `virtualDesktopState` note under them when it cannot make one.
+- **Clipboard images (32).** Generation 2 — see 7.3. Types + caps only in this client.
+- **kind 45 `pen`** (D->H, JSON PenEvent: Pencil hover/draw on iPad): no Windows equivalent;
+  never sent, listed so the number is not reused.
+- **kind 50 `cursorKind`** (H->D, JSON `{"kind":"arrow"|"ibeam"|"pointingHand"|"resizeLeftRight"|...}`):
+  informational; this client keeps drawing its own cursor and ignores it (parsed as a known
+  kind so it is not logged as unknown).
+- **Host-side only, no client work**: the privacy darken/lock of the Mac's own screen while
+  streaming, and the headless-Mac virtual display — both change what the Mac does, not what it
+  sends. The 0.7.0 recording work is likewise Mac-side (the recording indicator and files are
+  the Mac's; no recording message crosses the wire).

@@ -238,6 +238,8 @@ fn python_payloads_decode_to_the_typed_values_and_rust_json_is_the_same_value() 
                 scale: None,
                 local_cursor: None,
                 fps: Some(60),
+                room: None,
+                screen: None,
             })
             .unwrap(),
         ),
@@ -268,6 +270,7 @@ fn python_payloads_decode_to_the_typed_values_and_rust_json_is_the_same_value() 
                 protocol: Some(1),
                 device: Some("Windows PC".into()),
                 audio: Some(vec!["aac-eld".into()]),
+                files: None,
             })
             .unwrap(),
         ),
@@ -334,6 +337,7 @@ fn rust_messages_parse_in_python_the_way_the_script_reads_them() {
                 device: Some("Windows PC".into()),
                 audio: Some(vec!["aac-eld".into()]),
                 build: None,
+                files: None,
             }),
         ),
         Message::new(
@@ -352,6 +356,8 @@ fn rust_messages_parse_in_python_the_way_the_script_reads_them() {
                 scale: Some(1.5),
                 local_cursor: None,
                 fps: Some(120),
+                room: None,
+                screen: None,
             }),
         ),
         Message::new(
@@ -380,6 +386,8 @@ fn rust_messages_parse_in_python_the_way_the_script_reads_them() {
             wire::encode(&HostSettingsChange {
                 token: Some(1),
                 bitrate: Some(25_000_000),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
                 ..Default::default()
             }),
         ),

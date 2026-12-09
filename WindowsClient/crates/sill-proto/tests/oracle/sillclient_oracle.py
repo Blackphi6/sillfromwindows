@@ -25,7 +25,11 @@ class FakeTime:
     def time():
         return 1700000000.5
 
-ns = {"json": json, "struct": struct, "time": FakeTime}
+# Since the 0.7 script, viewport() is nested in main() and closes over panel/room/screen,
+# which the top-level extraction cannot see. Supply the script's own no-flag defaults
+# (panel = (1117.0, 642.0), room = None, screen = None) so the builder runs as written.
+ns = {"json": json, "struct": struct, "time": FakeTime,
+      "panel": (1117.0, 642.0), "room": None, "screen": None}
 exec("\n".join(chunks), ns)
 missing = (WANT_FUNCS | WANT_ASSIGNS) - set(ns)
 if missing:

@@ -122,6 +122,8 @@ mod tests {
                 virtual_display: false,
                 direct_wireless: None,
                 send_audio: Some(false),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
             },
             persistent: true,
             virtual_display_available: true,
@@ -133,12 +135,15 @@ mod tests {
             link: None,
             audio_note: None,
             session_paired: None,
+            virtual_desktop_state: None,
         }
     }
 
     fn bitrate(b: i64) -> HostSettingsChange {
         HostSettingsChange {
             bitrate: Some(b),
+            virtual_desktop: None,
+            virtual_desktop_apps: None,
             ..Default::default()
         }
     }
@@ -173,6 +178,8 @@ mod tests {
         l.on_state(state(15_000_000, None), "M");
         let fps = |n| HostSettingsChange {
             max_fps: Some(n),
+            virtual_desktop: None,
+            virtual_desktop_apps: None,
             ..Default::default()
         };
         l.pick(fps(120), t0).unwrap();

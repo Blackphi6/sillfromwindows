@@ -14,6 +14,7 @@
 pub mod audio;
 pub mod blobs;
 pub mod compat;
+pub mod files;
 pub mod framing;
 pub mod input;
 pub mod menu;

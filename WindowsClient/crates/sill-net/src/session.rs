@@ -223,6 +223,7 @@ pub fn make_hello(device_name: &str, audio: bool) -> Hello {
         protocol: Some(PROTOCOL_CURRENT),
         device: Some(device_name.into()),
         audio: audio.then(|| vec!["aac-eld".to_string()]),
+        files: None,
     }
 }
 

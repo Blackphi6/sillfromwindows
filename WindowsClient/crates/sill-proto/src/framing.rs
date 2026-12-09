@@ -10,6 +10,9 @@ pub const MAX_CLIENT_PAYLOAD: usize = 1 << 20;
 pub const MAX_PAIRING_PAYLOAD: usize = 4096;
 pub const MAX_FRAME_PAYLOAD: usize = 32 << 20;
 pub const MAX_OTHER_HOST_PAYLOAD: usize = 4 << 20;
+/// Kind 32 from a host: an 8 MiB image as base64 JSON, with room
+/// (`StreamMessage.maxClipboardPayload`, added in 0.7.0 with clipboard images).
+pub const MAX_CLIPBOARD_PAYLOAD: usize = 12 << 20;
 
 /// Which way a kind travels (comments in StreamMessage.swift:5-95).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,10 +57,23 @@ pub enum MessageKind {
     FetchMenu,
     Gesture,
     Clipboard,
+    /// 34 (0.7.0): one part of one file of an accepted transfer (`FileChunk`, Files.swift);
+    /// binary, not JSON. Either way, only within a transfer kind 49 set up.
+    FileChunk,
     Audio,
     KeyframeRequest,
+    /// 45 (0.7.0): a Pencil's pressure/tilt samples (Pen.swift). This client has no pen;
+    /// the kind is named so a host's capability checks read as the oracle's, and any such
+    /// message is skipped like an unknown kind.
+    Pen,
     /// 47: the Desktop button tapped while the Desktop streams; empty payload.
     NextDisplay,
+    /// 49 (0.7.0): a file transfer's offer/answer/ack/end/done/cancel/pick
+    /// (`FileTransfer`, Files.swift); JSON.
+    FileTransfer,
+    /// 50 (0.7.0): the host says whether the kind 14 cursor that follows is a standard
+    /// macOS cursor or an app's own (Viewport.swift's CursorKind); JSON, informational.
+    CursorKind,
     Unknown(u8),
 }
 
@@ -96,9 +112,13 @@ impl MessageKind {
             27 => FetchMenu,
             28 => Gesture,
             32 => Clipboard,
+            34 => FileChunk,
             43 => Audio,
             44 => KeyframeRequest,
+            45 => Pen,
             47 => NextDisplay,
+            49 => FileTransfer,
+            50 => CursorKind,
             other => Unknown(other),
         }
     }
@@ -137,9 +157,13 @@ impl MessageKind {
             FetchMenu => 27,
             Gesture => 28,
             Clipboard => 32,
+            FileChunk => 34,
             Audio => 43,
             KeyframeRequest => 44,
+            Pen => 45,
             NextDisplay => 47,
+            FileTransfer => 49,
+            CursorKind => 50,
             Unknown(n) => n,
         }
     }
@@ -151,11 +175,11 @@ impl MessageKind {
         Some(match self {
             ParameterSets | Frame | WindowList | Thumbnail | AppIcon | AppList | Pong | Tick
             | CursorShape | HostSettings | MacInfo | PairResult | Goodbye | MacMenu
-            | MacPointer | Audio => HostToDevice,
+            | MacPointer | Audio | CursorKind => HostToDevice,
             SelectSource | LaunchApp | Input | Viewport | Ping | ClientStats | WindowCommand
             | ChangeSettings | PairRequest | PairingWanted | Hello | PressMenuItem | FetchMenu
-            | Gesture | KeyframeRequest | NextDisplay => DeviceToHost,
-            Clipboard => Both,
+            | Gesture | KeyframeRequest | NextDisplay | Pen => DeviceToHost,
+            Clipboard | FileChunk | FileTransfer => Both,
             Unknown(_) => return None,
         })
     }
@@ -277,6 +301,12 @@ impl Caps {
     pub fn cap(&self, kind: MessageKind) -> usize {
         if kind == MessageKind::Frame {
             self.frame
+        } else if kind == MessageKind::Clipboard && self.other == MAX_OTHER_HOST_PAYLOAD {
+            // A device reading a host takes a kind 32 up to maxClipboardPayload
+            // (`StreamMessage.maxHostPayload(for:)`, 0.7.0: clipboard images).
+            // The host-side caps keep the plain client cap: a host takes 12 MiB only
+            // from a connection subscribed for images, which a static Caps cannot know.
+            MAX_CLIPBOARD_PAYLOAD
         } else {
             self.other
         }

@@ -22,6 +22,12 @@ pub struct Hello {
     pub device: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<Vec<String>>,
+    /// 1 from a device that takes files from the Mac (kinds 34/49, Files.swift; 0.7.0):
+    /// the host offers it the files its person sends and answers its pick. Absent from
+    /// every device before: the host sends it neither kind. This client does not set it
+    /// yet (receiving is not wired into the app), so a host sends it no files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<i64>,
 }
 
 /// `SillVersion` (Compatibility.swift:46-100): tags, bundle versions and the wire's versions,

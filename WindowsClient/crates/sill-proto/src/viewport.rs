@@ -18,6 +18,37 @@ pub struct Viewport {
     pub local_cursor: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<i64>,
+    /// The room the picture has with the controls hidden (0.7.0, phase 2b): a host
+    /// tells a turn/fold/resize (room changed) from Full Screen (room the same) by it.
+    /// Nil from every device before 2b. This client leaves it nil for now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<ViewportRoom>,
+    /// The screen the picture is on (0.7.0): its pixels, scale and whether it is a
+    /// phone's, so a Mac sizes the Virtual Desktop pixel-for-pixel on an iPhone.
+    /// A desktop window is not such a screen; this client leaves it nil.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<ViewportScreen>,
+}
+
+/// `ViewportRoom` (Viewport.swift, 0.7.0): the room Sill's picture has on a device
+/// with its controls hidden, in device points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ViewportRoom {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// `ViewportScreen` (Viewport.swift, 0.7.0): a device screen's own pixels held
+/// upright, the pixels a point is drawn at, and whether it is a phone's.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ViewportScreen {
+    #[serde(rename = "pixelWidth")]
+    pub pixel_width: i64,
+    #[serde(rename = "pixelHeight")]
+    pub pixel_height: i64,
+    pub scale: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<bool>,
 }
 
 /// `ViewportBounds` (Viewport.swift:45-96): what a host takes. Every device build holds what it

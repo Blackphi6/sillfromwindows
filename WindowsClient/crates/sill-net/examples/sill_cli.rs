@@ -330,6 +330,8 @@ fn run_session(args: &Args, identity_dir: &Path) {
             scale: None,
             local_cursor: None,
             fps: Some(60),
+            room: None,
+            screen: None,
         };
         println!("sending viewport 1280x720 and pick {src:?}");
         session.send_viewport(&vp);

@@ -20,6 +20,8 @@ impl ViewportTracker {
             scale,
             local_cursor: None,
             fps: Some(WANTED_FPS),
+            room: None,
+            screen: None,
         };
         let held = ViewportBounds::held(&wanted)?;
         if self.sent == Some(held) {

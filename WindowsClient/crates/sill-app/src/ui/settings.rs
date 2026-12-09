@@ -228,6 +228,8 @@ fn mac_group(
         if let Some(b) = picked {
             send(HostSettingsChange {
                 bitrate: Some(b),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
                 ..Default::default()
             });
         }
@@ -248,6 +250,8 @@ fn mac_group(
                     if (want - mine.capture_scale).abs() > 0.01 {
                         send(HostSettingsChange {
                             capture_scale: Some(want),
+                            virtual_desktop: None,
+                            virtual_desktop_apps: None,
                             ..Default::default()
                         });
                     }
@@ -266,6 +270,8 @@ fn mac_group(
                 if want != mine.max_fps {
                     send(HostSettingsChange {
                         max_fps: Some(want),
+                        virtual_desktop: None,
+                        virtual_desktop_apps: None,
                         ..Default::default()
                     });
                 }
@@ -288,6 +294,8 @@ fn mac_group(
         ) {
             send(HostSettingsChange {
                 prioritize_speed: Some(v),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
                 ..Default::default()
             });
         }
@@ -311,6 +319,8 @@ fn mac_group(
         ) {
             send(HostSettingsChange {
                 virtual_display: Some(v),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
                 ..Default::default()
             });
         }
@@ -319,6 +329,82 @@ fn mac_group(
         widgets::footnote(ui, note, true);
     } else {
         widgets::footnote(ui, &format!("The window you pick moves onto an invisible display on {mac} while it streams, so it keeps updating when covered."), false);
+    }
+    // The Virtual Desktop (0.7.0): a desktop of the Mac's own after its screens. No rows for a
+    // Mac whose settings say nothing of it; set from a paired session alone (the host refuses
+    // the change otherwise), off and disabled while the Mac says it cannot make it.
+    if let Some(vdesk) = mine.virtual_desktop {
+        let vstate = state.virtual_desktop_state.as_ref();
+        let unavailable = vstate.is_some_and(|s| !s.available) && !vdesk;
+        let paired = state.session_paired == Some(true);
+        let apps = mine.virtual_desktop_apps;
+        widgets::card(ui, |ui| {
+            if let Some(v) = widgets::toggle_row(
+                ui,
+                "Virtual Desktop",
+                vdesk,
+                paired && !unavailable,
+                mine.virtual_desktop != theirs.virtual_desktop,
+            ) {
+                send(HostSettingsChange {
+                    virtual_desktop: Some(v),
+                    ..Default::default()
+                });
+            }
+            if let Some(apps_on) = apps {
+                widgets::divider(ui);
+                if let Some(v) = widgets::toggle_row(
+                    ui,
+                    "Open Apps on the Virtual Desktop",
+                    apps_on,
+                    paired && vdesk,
+                    mine.virtual_desktop_apps != theirs.virtual_desktop_apps,
+                ) {
+                    send(HostSettingsChange {
+                        virtual_desktop_apps: Some(v),
+                        ..Default::default()
+                    });
+                }
+            }
+        });
+        if !paired {
+            widgets::footnote(
+                ui,
+                &format!("Only a device paired with {mac} can change this."),
+                true,
+            );
+        } else if let Some(note) = vstate.and_then(|s| s.note.as_ref()) {
+            widgets::footnote(ui, note, true);
+        }
+        let mut line = if vdesk {
+            "Tap Desktop to step to it. It is here only while a device shows it.".to_string()
+        } else {
+            format!("A desktop of its own for your devices, after {mac}’s screens. Turning it on shows it.")
+        };
+        if vdesk {
+            if let Some((w, h, _)) = vstate
+                .and_then(|s| s.size.as_deref())
+                .and_then(sill_proto::settings::VirtualDesktopState::parse_size)
+            {
+                line.push_str(&format!(" Its size: {w} × {h}"));
+                if let Some(hz) = vstate.and_then(|s| s.hz) {
+                    line.push_str(&format!(" at {hz} Hz"));
+                }
+                line.push('.');
+            }
+        }
+        widgets::footnote(ui, &line, false);
+        if apps.is_some() {
+            widgets::footnote(
+                ui,
+                if vdesk {
+                    "An app you open from the Apps list while you’re on the Virtual Desktop opens there. One that’s open already moves its window over, and back when the Virtual Desktop goes."
+                } else {
+                    "With Virtual Desktop on, an app you open from the Apps list while you’re on it opens there."
+                },
+                false,
+            );
+        }
     }
     widgets::footnote(
         ui,
@@ -339,6 +425,8 @@ fn mac_group(
         ) {
             send(HostSettingsChange {
                 send_audio: Some(v),
+                virtual_desktop: None,
+                virtual_desktop_apps: None,
                 ..Default::default()
             });
         }
@@ -467,6 +555,8 @@ fn link_callout(
                 HostSettingsChange {
                     bitrate: Some(b),
                     capture_scale: scale,
+                    virtual_desktop: None,
+                    virtual_desktop_apps: None,
                     ..Default::default()
                 },
             )),
@@ -633,7 +723,7 @@ fn send_audio_footer(send: Option<bool>, muted: bool, mac: &str) -> String {
 // ---- TEST ONLY sample data ----------------------------------------------------------------------
 
 /// TEST ONLY: labelled sample Mac states for the panel ("settings-default", "settings-away",
-/// "settings-pending", "settings-noaudio"). The pending case's Mac state is the default one; its
+/// "settings-pending", "settings-noaudio", "settings-vdesk"). The pending case's Mac state is the default one; its
 /// ledger view is [`mock_shown`].
 #[allow(dead_code)] // TEST ONLY hook, wired by the stream screen
 pub fn mock_state(case: &str) -> Option<HostSettingsState> {
@@ -646,6 +736,8 @@ pub fn mock_state(case: &str) -> Option<HostSettingsState> {
             virtual_display: true,
             direct_wireless: None,
             send_audio: audio,
+            virtual_desktop: None,
+            virtual_desktop_apps: None,
         },
         persistent: true,
         virtual_display_available: true,
@@ -663,6 +755,7 @@ pub fn mock_state(case: &str) -> Option<HostSettingsState> {
         link: None,
         audio_note: None,
         session_paired: None,
+        virtual_desktop_state: None,
     };
     match case {
         "settings-default" | "settings-pending" => Some(base(None, Some(false))),
@@ -686,6 +779,21 @@ pub fn mock_state(case: &str) -> Option<HostSettingsState> {
                 carried_kbps: Some(6400),
                 suggested_bitrate: Some(QualityPreset::Low.bitrate()),
                 suggested_capture_scale: Some(1.0),
+            });
+            Some(s)
+        }
+        // The 0.7.0 Virtual Desktop rows: on, shown, paired, with its size and rate.
+        "settings-vdesk" => {
+            let mut s = base(None, Some(false));
+            s.settings.virtual_desktop = Some(true);
+            s.settings.virtual_desktop_apps = Some(false);
+            s.session_paired = Some(true);
+            s.virtual_desktop_state = Some(sill_proto::settings::VirtualDesktopState {
+                available: true,
+                note: None,
+                shown: true,
+                size: Some("1218x800@2".into()),
+                hz: Some(60),
             });
             Some(s)
         }

@@ -34,6 +34,8 @@ fn vp(width: f64, height: f64, scale: Option<f64>) -> Viewport {
         scale,
         local_cursor: None,
         fps: None,
+        room: None,
+        screen: None,
     }
 }
 
@@ -115,6 +117,8 @@ fn window_list_full_shape_and_nil_omission() {
         desktop_displays: Some(3),
         desktop_display: Some(2),
         desktop_display_names: Some(vec!["Main".into(), "DELL U2723QE".into(), "Sidecar".into()]),
+        desktop_virtual: None,
+        files: None,
     };
     assert_eq!(
         val(&l),
@@ -143,6 +147,8 @@ fn window_list_full_shape_and_nil_omission() {
         desktop_displays: None,
         desktop_display: None,
         desktop_display_names: None,
+        desktop_virtual: None,
+        files: None,
     };
     assert_eq!(
         val(&min),
@@ -229,6 +235,7 @@ fn hello_keys_and_tolerance() {
         protocol: Some(1),
         device: Some("iPad (iPad14,1)".into()),
         audio: None,
+        files: None,
     };
     assert_eq!(
         val(&h),
@@ -255,6 +262,7 @@ fn hello_keys_and_tolerance() {
         protocol: Some(1),
         device: Some("iPad (iPad14,1)".into()),
         audio: Some(vec!["aac-eld".into()]),
+        files: None,
     };
     assert_eq!(
         val(&sound),
@@ -386,7 +394,9 @@ fn viewport_shapes() {
             height: 642.0,
             scale: None,
             local_cursor: None,
-            fps: Some(60)
+            fps: Some(60),
+            room: None,
+            screen: None,
         }
     );
     assert_eq!(
@@ -399,6 +409,8 @@ fn viewport_shapes() {
         scale: Some(1.5),
         local_cursor: Some(false),
         fps: None,
+        room: None,
+        screen: None,
     };
     assert_eq!(
         val(&w),
@@ -434,6 +446,8 @@ fn viewport_bounds_rule() {
         scale: Some(9.0),
         local_cursor: None,
         fps: Some(60),
+        room: None,
+        screen: None,
     })
     .unwrap();
     assert_eq!(
@@ -664,6 +678,8 @@ fn base_settings() -> StreamSettings {
         virtual_display: false,
         direct_wireless: Some(true),
         send_audio: Some(true),
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
     }
 }
 
@@ -681,6 +697,8 @@ fn stream_settings_and_old_hosts() {
     let nothing = StreamSettings {
         direct_wireless: None,
         send_audio: None,
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
         ..s
     };
     assert_eq!(
@@ -733,6 +751,7 @@ fn host_settings_state_full_and_minimal() {
             "Couldn’t capture the sound of Safari: it did not start within 2 s.".into(),
         ),
         session_paired: Some(false),
+        virtual_desktop_state: None,
     };
     let j = val(&full);
     assert_eq!(j["answering"], 4);
@@ -756,6 +775,8 @@ fn host_settings_change_rules() {
     let c = HostSettingsChange {
         token: Some(4),
         send_audio: Some(true),
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
         ..Default::default()
     };
     assert_eq!(val(&c), json!({"sendAudio": true, "token": 4}));
@@ -763,6 +784,8 @@ fn host_settings_change_rules() {
     assert!(
         HostSettingsChange {
             token: Some(4),
+            virtual_desktop: None,
+            virtual_desktop_apps: None,
             ..Default::default()
         }
         .is_empty(),
@@ -770,6 +793,8 @@ fn host_settings_change_rules() {
     );
     assert!(!HostSettingsChange {
         max_fps: Some(120),
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
         ..Default::default()
     }
     .is_empty());
@@ -782,6 +807,8 @@ fn host_settings_change_rules() {
         virtual_display: false,
         direct_wireless: None,
         send_audio: None,
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
     };
     let after = HostSettingsChange {
         token: Some(1),
@@ -792,6 +819,8 @@ fn host_settings_change_rules() {
         virtual_display: Some(true),
         direct_wireless: Some(true),
         send_audio: Some(false),
+        virtual_desktop: None,
+        virtual_desktop_apps: None,
     }
     .applied(&st);
     assert_eq!(
@@ -809,6 +838,8 @@ fn host_settings_change_rules() {
     assert_eq!(
         HostSettingsChange {
             token: Some(1),
+            virtual_desktop: None,
+            virtual_desktop_apps: None,
             ..Default::default()
         }
         .applied(&st),
@@ -1130,7 +1161,8 @@ fn pointer_gesture_clipboard() {
         Some(Clipboard {
             text: Some("a".into()),
             image: Some(vec![1, 2, 3]),
-            stop: None
+            stop: None,
+            accepts: None,
         })
     );
     assert_eq!(

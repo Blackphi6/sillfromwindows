@@ -1,6 +1,18 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Repository: synced to upstream Sill `main` `2870b67` (2026-12-08, Sill 0.7.0); backup tag
+  `backup/pre-0.7.0-sync-2026-12-09`. See `docs/windows-client/upstream-sync.md`.
+- Settings: the Virtual Desktop switches (0.7.0) — "Virtual Desktop" and "Open Apps on the
+  Virtual Desktop" appear when the Mac's settings carry them, on a paired session, with the
+  Mac's note and the desktop's size and rate under them.
+- Protocol: the 0.7.0 file wire is in sill-proto — kinds 34 (`fileChunk`) and 49
+  (`fileTransfer`), the FileFlow windows, the Mac's file-name cleaning, SHA-256 checks, and the
+  pure sender/receiver engines, all unit-tested including a full round trip. The app does not
+  drive it yet: the hello sends no `files`, so no Mac offers or accepts files from this client.
+- Protocol: clipboard generation 2 types and the 12 MiB kind-32 cap are in sill-proto; this
+  client stays generation 1 (no `accepts`, never sends `image`). Kinds 45 (`pen`, never sent)
+  and 50 (`cursorKind`, ignored) are named so their numbers are not reused.
 - Input: a mouse-wheel notch now eases out over a few frames inside a scroll gesture (began, deltas,
   ended) instead of one jump, as jericho0521's Windows client does (Saffsanity/sill PR #207,
   WheelGlide.cs; idea and constants credited in `input.rs`). Not yet tried against a live Mac.

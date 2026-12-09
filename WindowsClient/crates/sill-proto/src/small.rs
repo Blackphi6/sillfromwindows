@@ -63,8 +63,10 @@ impl TrackpadGesture {
     pub const GENERATION: i64 = 1;
 }
 
-/// `Clipboard` (Clipboard.swift:19-39), kind 32. `image` is reserved (never sent); a device's
-/// `stop` ends its subscription.
+/// `Clipboard` (Clipboard.swift), kind 32. Generation 1 is text; generation 2 (0.7.0)
+/// adds `image` between peers that both said so (`accepts` 2 and a host list saying
+/// `clipboard` 2). This client stays generation 1: it never sends `image` or `accepts`.
+/// A device's `stop` ends its subscription.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clipboard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,9 +79,30 @@ pub struct Clipboard {
     pub image: Option<Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<bool>,
+    /// On a subscription (0.7.0, generation 2): the generation this device takes —
+    /// 2 for images too (its Include Images on). Left out of a subscription, the host
+    /// sends text alone; left out of a Paste, what it said before stands. This client
+    /// does not send it yet, so a host sends it no images.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepts: Option<i64>,
 }
 
 impl Clipboard {
-    /// Text is at most 256 KB of UTF-8 (Clipboard.swift:37).
+    /// Text is at most 256 KB of UTF-8 (Clipboard.swift).
     pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+    /// The most image either way (0.7.0): 8 MiB of PNG or JPEG; a bigger copy is
+    /// re-encoded to fit before it is sent.
+    pub const MAX_IMAGE_BYTES: usize = 8 << 20;
+
+    /// `imageType(_:)`: "public.png" or "public.jpeg" by the image's first bytes,
+    /// else None — what either side takes.
+    pub fn image_type(data: &[u8]) -> Option<&'static str> {
+        if data.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+            Some("public.png")
+        } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some("public.jpeg")
+        } else {
+            None
+        }
+    }
 }

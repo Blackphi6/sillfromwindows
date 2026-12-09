@@ -365,6 +365,8 @@ mod tests {
             desktop_displays: None,
             desktop_display: None,
             desktop_display_names: None,
+            desktop_virtual: None,
+            files: None,
         };
         assert_eq!(list(None, None).locked_why(), None);
         assert_eq!(list(Some(true), None).locked_why(), Some(ScreenLocked));

@@ -270,7 +270,9 @@ fn hello_first_events_in_order_pings_viewport_pick_and_goodbye() {
         height: 720.0,
         scale: None,
         local_cursor: None,
-        fps: Some(60)
+        fps: Some(60),
+        room: None,
+        screen: None,
     }));
     // outside what a host takes: not sent
     assert!(!session.send_viewport(&Viewport {
@@ -278,7 +280,9 @@ fn hello_first_events_in_order_pings_viewport_pick_and_goodbye() {
         height: 720.0,
         scale: None,
         local_cursor: None,
-        fps: None
+        fps: None,
+        room: None,
+        screen: None,
     }));
     assert!(session.select_source(StreamSource::Desktop));
     assert!(session.request_keyframe());

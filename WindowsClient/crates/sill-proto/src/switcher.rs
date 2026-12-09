@@ -100,6 +100,14 @@ pub struct WindowList {
     /// Each stop's name, in that order, for the button's tooltip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_display_names: Option<Vec<String>>,
+    /// Which stop the Virtual Desktop is, counting from 1 (0.7.0, phase 2b); its name in
+    /// `desktopDisplayNames` is "Virtual Desktop". Absent from hosts before 2b.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_virtual: Option<i64>,
+    /// Files (0.7.0, FilePolicy.swift): 1 = the host takes files from a device, 2 = it
+    /// also answers a device's pick with its Open panel. Absent from hosts before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<i64>,
 }
 
 /// `LockedMac.Why` (Switcher.swift:95-109).

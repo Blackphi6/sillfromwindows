@@ -63,7 +63,7 @@ fn timestamp_round_trips_bit_for_bit() {
 }
 
 #[test]
-fn every_kind_number_0_to_44_that_exists() {
+fn every_kind_number_0_to_50_that_exists() {
     // Tests/checks/protocol "kinds 18–22 …", "kind 23 …", "kind 28 …", "kind 32 …", "kinds 16 and 17".
     let known: &[(u8, MessageKind)] = &[
         (0, MessageKind::ParameterSets),
@@ -96,19 +96,25 @@ fn every_kind_number_0_to_44_that_exists() {
         (27, MessageKind::FetchMenu),
         (28, MessageKind::Gesture),
         (32, MessageKind::Clipboard),
+        (34, MessageKind::FileChunk),
         (43, MessageKind::Audio),
         (44, MessageKind::KeyframeRequest),
+        (45, MessageKind::Pen),
         (47, MessageKind::NextDisplay),
+        (49, MessageKind::FileTransfer),
+        (50, MessageKind::CursorKind),
     ];
     for (n, k) in known {
         assert_eq!(MessageKind::from_u8(*n), *k, "kind {n}");
         assert_eq!(k.as_u8(), *n);
         assert!(k.direction().is_some());
     }
-    // 29-31, 33-42, 45, 46, 48 and up are unknown (skipped), 255 included.
+    // 29-31, 33, 35-42, 46, 48 and up are unknown (skipped), 255 included.
+    // (34, 45, 49 and 50 joined the known kinds in 0.7.0: files, the pen, cursor kind.)
     for n in (29..=31)
-        .chain(33..=42)
-        .chain([45, 46, 48, 100, 200, 201, 254, 255])
+        .chain(33..=33)
+        .chain(35..=42)
+        .chain([46, 48, 51, 100, 200, 201, 254, 255])
     {
         assert_eq!(MessageKind::from_u8(n), MessageKind::Unknown(n), "kind {n}");
         assert_eq!(MessageKind::Unknown(n).as_u8(), n);
@@ -139,6 +145,10 @@ fn caps_match_the_swift_constants() {
     assert_eq!(MAX_FRAME_PAYLOAD, 33_554_432);
     assert_eq!(sill_proto::framing::MAX_OTHER_HOST_PAYLOAD, 4_194_304);
     assert_eq!(Caps::DEVICE.cap(MessageKind::Frame), 32 << 20);
+    // 0.7.0: a device takes a host's kind 32 up to maxClipboardPayload (clipboard images);
+    // the host-side caps keep the plain cap (12 MiB only from an image subscription).
+    assert_eq!(Caps::DEVICE.cap(MessageKind::Clipboard), 12 << 20);
+    assert_eq!(Caps::HOST.cap(MessageKind::Clipboard), 1 << 20);
     assert_eq!(Caps::DEVICE.cap(MessageKind::WindowList), 4 << 20);
     assert_eq!(Caps::DEVICE.cap(MessageKind::Unknown(200)), 4 << 20);
     assert_eq!(Caps::HOST.cap(MessageKind::Frame), 1 << 20);

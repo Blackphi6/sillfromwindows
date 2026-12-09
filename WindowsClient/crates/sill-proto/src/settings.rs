@@ -17,6 +17,58 @@ pub struct StreamSettings {
     pub direct_wireless: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_audio: Option<bool>,
+    /// The Virtual Desktop (0.7.0, phase 2b): a display of Sill's own, the Desktop's
+    /// last stop. Optional because it came eighth: nil is a host without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_desktop: Option<bool>,
+    /// Open Apps on the Virtual Desktop (0.7.0): on by default on the host. Optional
+    /// because it came ninth: nil is a host without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_desktop_apps: Option<bool>,
+}
+
+/// `VirtualDesktopState` (HostSettings.swift, 0.7.0): the Virtual Desktop as one
+/// connection sees it — whether this Mac can make it now and why not, whether the
+/// stream shows it, and the size/rate it has (or would have for this device).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualDesktopState {
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub shown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hz: Option<i64>,
+}
+
+impl VirtualDesktopState {
+    /// `size(widthPt:heightPt:scale:)`: "1218x800@2".
+    pub fn size_string(width_pt: i64, height_pt: i64, scale: i64) -> String {
+        format!("{width_pt}x{height_pt}@{scale}")
+    }
+
+    /// `parse(_:)`: a size string's parts; None for anything else.
+    pub fn parse_size(size: &str) -> Option<(i64, i64, i64)> {
+        let at: Vec<&str> = size.split('@').collect();
+        if at.len() != 2 {
+            return None;
+        }
+        let scale: i64 = at[1].parse().ok()?;
+        if scale <= 0 {
+            return None;
+        }
+        let wh: Vec<&str> = at[0].split('x').collect();
+        if wh.len() != 2 {
+            return None;
+        }
+        let (w, h): (i64, i64) = (wh[0].parse().ok()?, wh[1].parse().ok()?);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        Some((w, h, scale))
+    }
 }
 
 /// `RunningStream` (HostSettings.swift:101-120).
@@ -90,6 +142,10 @@ pub struct HostSettingsState {
     pub audio_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_paired: Option<bool>,
+    /// The Virtual Desktop as this connection sees it (0.7.0); nil from a host
+    /// without it, which sends `settings.virtualDesktop` nil too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_desktop_state: Option<VirtualDesktopState>,
 }
 
 /// `HostSettingsChange` (HostSettings.swift:243-295), kind 17: only the changed fields, absolute
@@ -113,6 +169,13 @@ pub struct HostSettingsChange {
     pub direct_wireless: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_audio: Option<bool>,
+    /// The Virtual Desktop switch from a device's Settings (0.7.0): taken only from a
+    /// paired session; sent only to a host that reported `virtualDesktop`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_desktop: Option<bool>,
+    /// Open Apps on the Virtual Desktop from a device's Settings (0.7.0), as above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_desktop_apps: Option<bool>,
 }
 
 impl HostSettingsChange {
@@ -125,6 +188,8 @@ impl HostSettingsChange {
             && self.virtual_display.is_none()
             && self.direct_wireless.is_none()
             && self.send_audio.is_none()
+            && self.virtual_desktop.is_none()
+            && self.virtual_desktop_apps.is_none()
     }
 
     /// `applied(to:)`.
@@ -150,6 +215,12 @@ impl HostSettingsChange {
         }
         if let Some(v) = self.send_audio {
             r.send_audio = Some(v)
+        }
+        if let Some(v) = self.virtual_desktop {
+            r.virtual_desktop = Some(v)
+        }
+        if let Some(v) = self.virtual_desktop_apps {
+            r.virtual_desktop_apps = Some(v)
         }
         r
     }
