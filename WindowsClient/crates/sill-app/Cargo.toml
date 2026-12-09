@@ -4,6 +4,7 @@ description = "Sill for Windows: stream a Mac window to this PC."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [[bin]]
 name = "Sill"

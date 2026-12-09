@@ -1,0 +1,39 @@
+# Windows CI for the Windows client only (plan item #5, ticket W-10).
+# The upstream Apple workflows (ci.yml, nightly.yml, release.yml, testflight.yml) are untouched.
+# Runs on WindowsClient changes: fmt, clippy -D warnings, tests, release build.
+# NOTE: python must be on PATH for the oracle tests (they fail rather than skip
+# when no python is present — see HANDOFF traps); windows-latest provides it.
+# NOTE: this workflow has not yet had a first run on a Windows runner; treat the
+# first run as its verification.
+name: windows-client
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "WindowsClient/**"
+      - ".github/workflows/windows-client.yml"
+  pull_request:
+    paths:
+      - "WindowsClient/**"
+
+defaults:
+  run:
+    working-directory: WindowsClient
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Release build
+        run: cargo build --release -p sill-app

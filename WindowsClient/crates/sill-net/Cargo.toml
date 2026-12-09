@@ -4,6 +4,7 @@ description = "Sill device side: identity, pairing proofs, TLS with pinning."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 sill-proto.workspace = true
@@ -16,4 +17,3 @@ pbkdf2.workspace = true
 p256.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
-rustls-pemfile.workspace = true

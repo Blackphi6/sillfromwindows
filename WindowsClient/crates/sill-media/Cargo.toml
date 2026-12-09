@@ -4,6 +4,7 @@ description = "Sill's media: HEVC and AAC-ELD decoding through FFmpeg loaded at 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 sill-proto.workspace = true
