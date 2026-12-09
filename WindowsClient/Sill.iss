@@ -4,9 +4,11 @@
 ; licenses\ + README.txt); this script installs that folder per-user and
 ; registers the sill:// URL protocol handler (pairing row P07 link confirmation).
 ; Build on Windows with Inno Setup 6, from this folder:  iscc Sill.iss
-; UNTESTED on a real Windows machine — the first iscc build + install/uninstall
-; run is its verification. The exe remains UNSIGNED until a certificate exists
-; (W-41/D7): SmartScreen will warn. Do not claim a signed release.
+; VERIFIED on GitHub Actions windows-latest (2026-12-09, Blackphi6/sillfromwindows
+; run 48278738858, CI package job): iscc build, silent install, installed-file and
+; sill:// registry checks, launch smoke test, and silent uninstall all pass.
+; The exe remains UNSIGNED until a certificate exists (W-41/D7): SmartScreen will
+; warn. Do not claim a signed release.
 
 [Setup]
 AppId={{8E4B1D2A-6C3F-4A5E-9B7D-1F2A3B4C5D6E}

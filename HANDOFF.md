@@ -123,9 +123,9 @@ cargo build --release -p sill-app
    keyboard focus rings and reachability, high contrast, 200% scaling. The buttons and switches have
    accesskit roles now; the picture and overlays need a pass. Plan W-28.
 6. **Ship.** The Inno Setup script (`WindowsClient/Sill.iss`) and the package script exist and
-   register the `sill://` handler per-user; the exe is unsigned (no certificate yet), so
-   SmartScreen warns. Verifying the install → launch → uninstall cycle on the Windows CI
-   runner is in progress on the Blackphi6 fork.
+   register the `sill://` handler per-user; the full install → launch → uninstall cycle is
+   verified on the Windows CI runner (Blackphi6 fork, run 48278738858, setup exe uploaded as
+   a run artifact). The exe is unsigned (no certificate yet), so SmartScreen warns.
 7. **Maintenance.** Sync upstream when Sill for Mac moves (see
    `docs/windows-client/upstream-sync.md`); a monthly check is enough. A Windows CI workflow
    (fmt, clippy, tests, release build) runs on the Blackphi6 fork
