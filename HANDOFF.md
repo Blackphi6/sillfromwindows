@@ -70,16 +70,25 @@ cargo build --release -p sill-app
   unknown-reason path. `Hello.offConsoleView` is not sent, so the host treats this client as an
   older device (locked list without windows).
 - **Checks:** `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are
-  clean, and `cargo build --release -p sill-app` succeeds. `cargo test --workspace` is 296 tests:
-  295 pass in the Linux VM; the one failure is the mDNS live-browse test, which needs multicast
+  clean, and `cargo build --release -p sill-app` succeeds. `cargo test --workspace` is 312 tests:
+  311 pass in the Linux VM; the one failure is the mDNS live-browse test, which needs multicast
   membership the VM sandbox refuses (proven with a raw-socket probe) — the same suite passes
-  296/296 on the Windows runner (GitHub Actions run 48272699268 on Blackphi6/sillfromwindows,
-  branch `sync-0.7.0`, fmt/clippy/release build green too). The live check connected to the author's Mac Mini, streamed the
+  296/296 on the Windows runner at the 0.7.0 sync (GitHub Actions run 48272699268 on
+  Blackphi6/sillfromwindows, branch `sync-0.7.0`, fmt/clippy/release build green too); the
+  connect-screen-parity branch (312 tests) still awaits its Windows CI run because this VM
+  generation blocks the git push (see HANDOFF Next work #1). The live check connected to the author's Mac Mini, streamed the
   Desktop, and showed the new bar and Settings.
 
 ## Just landed
 
-0. **The 0.7.0 sync (2026-12-09, branch `sync-0.7.0`).** Upstream `main` `2870b67` merged clean
+0. **Connect screen parity (2026-12-09, branch `connect-screen-parity`, commit `a5e6d4e7`).**
+   Tiles/list switch (persisted), group sections + New Group dialog, last-frame preview
+   per saved Mac, full row/tile context menu. VM checks green (fmt, clippy, 311/312
+   tests); mock screenshots `docs/windows-client/screenshots/connect-tiles.png` and
+   `connect-groups.png`. Push + Windows CI still pending: this VM generation blocks
+   GitHub git-push/API egress (curl 56 / HTTP 403); retry the push on the next
+   generation. See PLAN.md Unit D and matrix C03–C08.
+1. **The 0.7.0 sync (2026-12-09, branch `sync-0.7.0`).** Upstream `main` `2870b67` merged clean
    (backup tag `backup/pre-0.7.0-sync-2026-12-09`). The 0.7.0 wire is in sill-proto: the file
    kinds 34/49 with the FileFlow windows, the Mac's name cleaning, SHA-256 checks and pure
    sender/receiver engines (`files.rs`, unit-tested round trip); the Virtual Desktop settings
@@ -87,17 +96,17 @@ cargo build --release -p sill-app
    generation 1); kinds 45/50 named. The Settings panel shows the Virtual Desktop switches
    (mock case `settings-vdesk`). The app does not drive files yet — `Hello.files` is unset.
    See `docs/windows-client/upstream-sync.md` and protocol-spec section 11.
-1. The dark-picture fix: the video texture is `Bgra8Unorm` (egui's shader does the sRGB work);
+2. The dark-picture fix: the video texture is `Bgra8Unorm` (egui's shader does the sRGB work);
    `Bgra8UnormSrgb` decoded it twice.
-2. The repository synced to upstream `main` `c33d105` (Sill 0.6.3), with the old history preserved
+3. The repository synced to upstream `main` `c33d105` (Sill 0.6.3), with the old history preserved
    by tag `backup/pre-upstream-sync-2026-11-21`. The README and `NOTICE` credit Noah/upstream; the
    GitHub description says the fork and the original.
-3. The UI parity pass (bar, thumbnails, Settings, Apps drawer, Segoe UI, vector icons).
-4. Desktop displays (kind 47) and the window-list fields.
-5. The version line in Settings.
+4. The UI parity pass (bar, thumbnails, Settings, Apps drawer, Segoe UI, vector icons).
+5. Desktop displays (kind 47) and the window-list fields.
+6. The version line in Settings.
 7. Wheel glide, ported from upstream PR #207 (see `WindowsClient/CHANGELOG.md`); not yet tried live.
    Not ported: #207's window-placement memory (a candidate) and its C#/Media Foundation stack; #168 (Java/Swing, never run on Windows) has nothing to take.
-6. The handoff pack: `AGENTS.md`, this file, `AGENT.md`, `WindowsClient/AGENTS.md` and mock
+8. The handoff pack: `AGENTS.md`, this file, `AGENT.md`, `WindowsClient/AGENTS.md` and mock
    screenshots under `docs/windows-client/screenshots/`.
 
 ## Next work, in priority order
@@ -106,11 +115,24 @@ cargo build --release -p sill-app
    the app work is: send `Hello.files`, offer files dropped onto the stream window, save
    received files, and surface progress/refusals in the stream UI. Needs a live 0.7.0 Mac to
    verify against.
-1. **Connect screen parity.** The iPad's connect screen is not fully ported: tiles/list switch,
-   group sections and naming, the last-frame preview per saved Mac (a stored keyframe), the row/tile
-   context menu (Connect, Connect Remotely, group, list/tiles, remove preview, Forget), and the
-   paired-state words. The Windows rows, Add a Mac card, pairing and footer already work. Matrix
-   rows C03–C08 and the iOS references in `docs/windows-client/coverage-matrix.md`.
+1. **Connect screen parity — done in code 2026-12-09, push + Windows CI pending.**
+   The iPad's connect screen is now ported: tiles/list switch (persisted as
+   `connectionStyle` in `prefs.json`, tiles default), group sections and naming
+   (`groups.json`, New Group dialog), the last-frame preview per saved Mac
+   (`previews/<macID>.jpg`, ≤640 px, a black decode never replaces a good picture),
+   the row/tile context menu (Connect, Connect Remotely, Group submenu, Show as
+   List/Tiles, Remove Preview Picture, Forget), and the paired-state words (kept
+   as they were). Pure rules in `WindowsClient/crates/sill-app/src/connection_list.rs`
+   (mirroring `Tests/checks/connection-list`) and the picture in `src/preview.rs`;
+   mock cases `connect-tiles` / `connect-groups` with screenshots in
+   `docs/windows-client/screenshots/`. Branch `connect-screen-parity`, commit
+   `a5e6d4e7`; VM checks green (fmt, clippy `-D warnings`, tests 311/312 — only the
+   known mDNS sandbox failure). Deviations: the preview is the last decoded frame
+   at the session's end, not a fresh keyframe asked for on Disconnect; the Group
+   menu is a submenu. **Still open: the push and the Windows CI run** — this VM
+   generation blocks GitHub git-push/API egress (push curl 56 / HTTP 403); retry
+   `git push -u mine connect-screen-parity` on the next generation, then watch the
+   run and record it in PLAN.md. Matrix rows C03–C08.
 2. **Pair This PC… over the stream** (upstream kind 21, iOS `PairingOverlay.swift`, plan W-37). Add
    the Settings row and the overlay; the connect screen's pairing path can be reused. It needs the
    host's code display and the 12-digit entry.
