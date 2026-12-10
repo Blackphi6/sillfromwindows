@@ -578,7 +578,7 @@ fn link_callout(
 
 fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) -> (bool, bool) {
     let mut want_pair = false;
-    let want_tour = false;
+    let mut want_tour = false;
     widgets::group_title(ui, "This PC");
     let prefs = &model.prefs;
     let pref = |p: Preference| {
@@ -652,6 +652,12 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) -> (
         widgets::settings_row(ui, "Pair This PC…", false, |ui| {
             if ui.button("Pair…").clicked() {
                 want_pair = true;
+            }
+        });
+        widgets::divider(ui);
+        widgets::settings_row(ui, "Take the Tour", false, |ui| {
+            if ui.button("Start").clicked() {
+                want_tour = true;
             }
         });
     });

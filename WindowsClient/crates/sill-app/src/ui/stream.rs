@@ -16,10 +16,12 @@ use super::settings::SettingsUi;
 use super::widgets::{self, Icon};
 
 use crate::input::{self, Cfg, InputState};
+use crate::model::Preference;
 use crate::model::{
     AppModel, Command, Cover, PairingState, Picture, Screen, VideoFrame, VideoSlot,
 };
 use crate::theme::{self, BarMetrics};
+use crate::tour::{self, TourState};
 /// Aa's detents (TextScale.swift): Off, then 0.5× to 1.5× in quarter steps.
 const SCALES: [f64; 5] = [0.5, 0.75, 1.0, 1.25, 1.5];
 const ROW_H: f32 = 50.0;
@@ -55,6 +57,13 @@ pub struct StreamUi {
     /// The Pair This PC overlay over the picture, and its typed code.
     pairing_overlay: bool,
     pairing_code: String,
+    /// The tour over the picture, when running, and its cards.
+    tour: Option<TourState>,
+    tour_steps: Vec<tour::Step>,
+    tour_offered: bool,
+    /// Ctrl+wheel zoom of this PC's picture: scale and centre offset in points.
+    zoom: f32,
+    zoom_pan: egui::Vec2,
     /// Aa's scale (None = Off); kept across windows (TextScale: the value stays for the next).
     aa: Option<f64>,
     /// TEST ONLY: SILL_TEST_STREAM_OPEN=settings,drawer,menu,aa opens those at start.
@@ -94,6 +103,11 @@ impl StreamUi {
             menus: MenusUi::default(),
             pairing_overlay: test_open.iter().any(|o| o == "pairing"),
             pairing_code: String::new(),
+            tour: None,
+            tour_steps: Vec::new(),
+            tour_offered: false,
+            zoom: 1.0,
+            zoom_pan: egui::Vec2::ZERO,
             aa: None,
             drawer_focus: drawer,
             panel: (0.0, 0.0),
@@ -199,6 +213,128 @@ impl StreamUi {
         }
         if self.pairing_overlay {
             self.pairing_overlay_ui(ctx, rest, model, tx);
+        }
+        if std::mem::take(&mut self.settings_ui.want_tour) {
+            self.settings = false;
+            self.drawer = false;
+            self.start_tour(model);
+        }
+        // First run: the tour once, when the stream first shows (TourPolicy's memory).
+        if !self.tour_offered
+            && model.prefs.tour_version < tour::VERSION
+            && model.stream.active.is_some()
+        {
+            self.tour_offered = true;
+            self.start_tour(model);
+        }
+        if self.tour.is_some() {
+            self.tour_overlay_ui(ctx, rest, tx);
+        }
+    }
+
+    fn start_tour(&mut self, model: &AppModel) {
+        self.tour_steps = tour::steps(
+            &model.stream.mac_name,
+            tour::Features {
+                files: model.stream.mac_files.unwrap_or(0) >= 1,
+                menus: menus::available(model),
+                gestures: model.stream.mac_gestures,
+            },
+        );
+        self.tour = TourState::new(self.tour_steps.len());
+    }
+
+    fn end_tour(&mut self, tx: &Sender<Command>) {
+        self.tour = None;
+        let _ = tx.send(Command::SetPreference(Preference::TourSeen(tour::VERSION)));
+    }
+
+    /// The tour card (TourOverlay.swift): dim, one card, Back / Skip / Next (Done on
+    /// the last), Esc skips. Input to the Mac pauses while it is up.
+    fn tour_overlay_ui(&mut self, ctx: &egui::Context, rest: Rect, tx: &Sender<Command>) {
+        let Some(state) = self.tour else { return };
+        let Some(step) = self.tour_steps.get(state.index).cloned() else {
+            self.end_tour(tx);
+            return;
+        };
+        egui::Area::new(Id::unique("tour-backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rest.min)
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(rest.size(), Sense::click());
+                ui.painter()
+                    .rect_filled(r, 0, Color32::from_black_alpha(170));
+            });
+        let width = 460.0_f32.min(rest.width() - 32.0).max(300.0);
+        let mut action: Option<&str> = None;
+        egui::Area::new(Id::unique("tour-card"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos2(rest.center().x - width / 2.0, rest.bottom() - 300.0))
+            .show(ctx, |ui| {
+                widgets::panel_frame().show(ui, |ui| {
+                    ui.set_width(width - 28.0);
+                    ui.label(
+                        RichText::new(&step.title)
+                            .size(17.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    if let Some(sub) = &step.subtitle {
+                        ui.label(
+                            RichText::new(sub)
+                                .size(theme::TEXT_SMALL)
+                                .color(theme::MUTED),
+                        );
+                    }
+                    ui.add_space(theme::GAP);
+                    for row in &step.rows {
+                        ui.label(
+                            RichText::new(format!("•  {row}"))
+                                .size(theme::TEXT_ROW)
+                                .color(theme::TEXT),
+                        );
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(theme::GAP);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(state.progress())
+                                .size(theme::TEXT_SMALL)
+                                .color(theme::MUTED),
+                        );
+                        if state.index > 0 && ui.button("Back").clicked() {
+                            action = Some("back");
+                        }
+                        if ui.button("Skip").clicked() {
+                            action = Some("skip");
+                        }
+                        let label = if state.is_last() { "Done" } else { "Next" };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(label).strong().color(Color32::BLACK),
+                                )
+                                .fill(theme::ACCENT)
+                                .min_size(vec2(88.0, 36.0)),
+                            )
+                            .clicked()
+                        {
+                            action = Some("next");
+                        }
+                    });
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            action = Some("skip");
+        }
+        match action {
+            Some("back") => self.tour = Some(state.back()),
+            Some("skip") => self.end_tour(tx),
+            Some("next") => match state.next() {
+                Some(t) => self.tour = Some(t),
+                None => self.end_tour(tx),
+            },
+            _ => {}
         }
     }
 
@@ -396,7 +532,28 @@ impl StreamUi {
         let panel = ui.max_rect();
         let now = ctx.input(|i| i.time);
         let (fw, fh) = self.video.as_ref().map_or((0, 0), |t| (t.width, t.height));
-        let vrect = input::video_rect(panel, fw, fh);
+        let base_vrect = input::video_rect(panel, fw, fh);
+        // Ctrl+wheel zooms this PC's picture about the pointer (egui reports it as a
+        // zoom delta); the wheel itself does not reach the Mac while Ctrl is held.
+        let zoom_delta = ctx.input(|i| i.zoom_delta());
+        if zoom_delta != 1.0 && !self.pairing_overlay && self.tour.is_none() {
+            if let Some(p) = ctx.pointer_hover_pos().filter(|p| panel.contains(*p)) {
+                let cur = zoomed_rect(base_vrect, self.zoom, self.zoom_pan);
+                let frac = egui::vec2(
+                    (p.x - cur.left()) / cur.width().max(1.0),
+                    (p.y - cur.top()) / cur.height().max(1.0),
+                );
+                self.zoom = (self.zoom * zoom_delta).clamp(1.0, 4.0);
+                if self.zoom <= 1.0 {
+                    self.zoom_pan = egui::Vec2::ZERO;
+                } else {
+                    let size = base_vrect.size() * self.zoom;
+                    let centre = pos2(p.x - (frac.x - 0.5) * size.x, p.y - (frac.y - 0.5) * size.y);
+                    self.zoom_pan = clamp_pan(base_vrect, centre - base_vrect.center(), self.zoom);
+                }
+            }
+        }
+        let vrect = zoomed_rect(base_vrect, self.zoom, self.zoom_pan);
 
         self.viewport(&ctx, panel, now, tx);
 
@@ -449,9 +606,13 @@ impl StreamUi {
             });
         }
         let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
-        let events = ctx.input(|i| i.events.clone());
+        let events: Vec<egui::Event> = ctx
+            .input(|i| i.events.clone())
+            .into_iter()
+            .filter(|e| !matches!(e, egui::Event::MouseWheel { modifiers, .. } if modifiers.ctrl))
+            .collect();
         let mods = ctx.input(|i| i.modifiers);
-        let out = if self.pairing_overlay {
+        let out = if self.pairing_overlay || self.tour.is_some() {
             Vec::new() // the overlay holds the keyboard and pointer; the Mac waits
         } else {
             self.input.process(&input::Frame {
@@ -1159,6 +1320,20 @@ fn write_frame(queue: &wgpu::Queue, texture: &wgpu::Texture, f: &VideoFrame) {
     );
 }
 
+/// The picture's rect at a Ctrl+wheel zoom: scaled about its centre, panned.
+fn zoomed_rect(base: Rect, zoom: f32, pan: egui::Vec2) -> Rect {
+    if zoom <= 1.0 {
+        return base;
+    }
+    Rect::from_center_size(base.center() + pan, base.size() * zoom)
+}
+
+/// Pan kept so the zoomed picture still covers the unzoomed one.
+fn clamp_pan(base: Rect, pan: egui::Vec2, zoom: f32) -> egui::Vec2 {
+    let max = base.size() * (zoom - 1.0) / 2.0;
+    egui::vec2(pan.x.clamp(-max.x, max.x), pan.y.clamp(-max.y, max.y))
+}
+
 // ---- Aa and the Mac's gestures (pure) ------------------------------------------------------
 
 /// TextScale.selectable: only a window can be sized.
@@ -1436,10 +1611,12 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
             | "stream-menu"
             | "stream-files"
             | "stream-pairing"
+            | "stream-tour"
     ) {
         return;
     }
     model.screen = Screen::Stream;
+    model.prefs.tour_version = tour::VERSION; // mocks are not a first run, bar stream-tour
     let s = &mut model.stream;
     s.mac_name = "Sample Mac mini".into();
     s.mac_key_repeat = true;
@@ -1537,6 +1714,10 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
         s.pairing = PairingState::CodeShown {
             mac: "Sample Mac mini".into(),
         };
+    }
+    if case == "stream-tour" {
+        s.mac_files = Some(2);
+        model.prefs.tour_version = 0;
     }
     s.link_line = (case == "stream-desktop")
         .then(|| "The link can’t keep up with Pro. Lower it in Settings.".into());
@@ -1649,6 +1830,19 @@ mod tests {
         assert!(!aa_selectable(Some(StreamSource::Desktop)));
         assert!(!aa_selectable(Some(StreamSource::None)));
         assert!(!aa_selectable(None));
+    }
+
+    #[test]
+    fn zoom_scales_about_the_centre_and_pan_is_clamped() {
+        let base = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
+        assert_eq!(zoomed_rect(base, 1.0, vec2(50.0, 50.0)), base);
+        let z = zoomed_rect(base, 2.0, egui::Vec2::ZERO);
+        assert_eq!(z.size(), vec2(1600.0, 1200.0));
+        assert_eq!(z.center(), base.center());
+        assert_eq!(
+            clamp_pan(base, vec2(9999.0, -9999.0), 2.0),
+            vec2(400.0, -300.0)
+        );
     }
 
     #[test]

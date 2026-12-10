@@ -912,6 +912,7 @@ impl Controller {
                 }
             }
             Preference::AskBeforeReceiving(on) => self.prefs.ask_before_receiving = on,
+            Preference::TourSeen(v) => self.prefs.tour_version = v,
             Preference::ReverseScrolling(v) => self.prefs.reverse_scrolling = v,
             Preference::WindowsKeyIsCommand(v) => self.prefs.windows_key_is_command = v,
         }

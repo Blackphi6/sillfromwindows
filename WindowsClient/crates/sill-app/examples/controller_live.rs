@@ -22,6 +22,8 @@ mod model;
 mod preview;
 #[path = "../src/store.rs"]
 mod store;
+#[path = "../src/tour.rs"]
+mod tour;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

@@ -1,6 +1,14 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Take the Tour (W-36): four short cards in TourPolicy version 3's shape (one idea a
+  card, at most four rows), worded for a mouse and keyboard — click, right-click,
+  drag, wheel, Ctrl+wheel zoom; windows and Desktop; files, clipboard and keys;
+  Settings. Rows for what the Mac does not offer are left out. It runs once on the
+  first stream (`tourVersion` in prefs.json), replays from Settings › This PC ›
+  Take the Tour, and pauses input to the Mac while it is up. Ctrl+wheel now zooms
+  this PC's picture (1–4×, about the pointer) without sending the wheel to the Mac.
+  Mock case `stream-tour`.
 - Pair This PC… over the stream (W-37, kind 21): a Settings › This PC row opens a dim
   overlay, asks the connected Mac to show its code, and takes the typed 12-digit code
   (grouped, Damm-checked as on the connect screen), pairing at the session's own Mac

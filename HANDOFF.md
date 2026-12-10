@@ -141,8 +141,10 @@ cargo build --release -p sill-app
    Settings row, kind 21 ask, dim overlay with the typed 12-digit code, pairing pinned to
    the session's key, input paused, away sessions told pairing is at-home. Mock case
    `stream-pairing`; live Mac check outstanding.
-3. **Take the Tour** (plan W-36, `TourPolicy.swift`). The iPad shows a first-run tour and a
-   "Take the Tour" row. Decide the Windows steps; the tour must pause input, as on iOS.
+3. **Take the Tour — done 2026-12-10** (branch `remaining-units`): four Windows cards
+   (click/right-click/drag/wheel/Ctrl+wheel zoom; windows; files/clipboard/keys;
+   Settings) in `tour.rs`, first-run once, Settings row replays it, input paused.
+   Ctrl+wheel picture zoom (1–4×) came with it. Mock case `stream-tour`.
 4. **Off-console view** (upstream `Hello.offConsoleView`, `LockedMac.viewLine`, PR #316/#340). This
    is privacy-sensitive: it shows the session's desktop while another user is on the Mac. Only add
    it if Enrico explicitly wants it, with a clear opt-in.

@@ -13,6 +13,7 @@ mod model;
 mod preview;
 mod store;
 mod theme;
+mod tour;
 mod ui;
 
 fn main() -> eframe::Result<()> {

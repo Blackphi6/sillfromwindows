@@ -110,6 +110,8 @@ pub enum Preference {
     ClipboardImages(bool),
     /// Ask Before Receiving Files (on unless turned off).
     AskBeforeReceiving(bool),
+    /// The tour version this PC has seen (tour::VERSION).
+    TourSeen(i64),
     ReverseScrolling(bool),
     /// D2: false = Ctrl is ⌘ (default), true = the Windows key is ⌘.
     WindowsKeyIsCommand(bool),
@@ -276,6 +278,7 @@ pub struct Preferences {
     pub share_clipboard: bool,
     pub clipboard_images: bool,
     pub ask_before_receiving: bool,
+    pub tour_version: i64,
     pub reverse_scrolling: bool,
     pub windows_key_is_command: bool,
     /// The connect screen's style (ConnectionList.swift `Sill.connectionStyle`; tiles default).
@@ -289,6 +292,7 @@ impl Default for Preferences {
             share_clipboard: true,
             clipboard_images: false,
             ask_before_receiving: true,
+            tour_version: 0,
             reverse_scrolling: false,
             windows_key_is_command: false,
             connect_style: crate::connection_list::Style::Tiles,
