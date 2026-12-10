@@ -1,6 +1,21 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Settings keyboard scrolling (2026-12-11): the Settings list now scrolls with
+  PageUp/PageDown/Home/End while the panel is open. Those keys used to go to the Mac
+  like every other key, so the panel's lower half was unreachable without a wheel;
+  input.rs now keeps them for the panel while it is open (a key already held on the
+  Mac still releases). Diagnosis, from the real app under Xvfb with synthetic X11
+  events: ordinary wheel events scroll the panel fine, so the "panel does not
+  scroll" seen in the UTM VM was that VM channel's synthetic input never reaching
+  the guest, plus this keyboard gap. An End key built on f32::MAX panicked inside
+  egui (NaN desired size); End now targets last frame's measured maximum offset.
+  Verified in the mock: wheel, PageDown, End and Home all land where they should.
+- Files verdict (2026-12-11, source-checked): Sill for Mac 0.7.0 advertises files
+  v1 (takes) only. `filesGives` in StreamCoordinator.swift is on only when a test
+  host picked a file (`filesTestPick`), so a shipping host never offers gives and
+  Get Files correctly stays hidden. Not a client negotiation bug; there is nothing
+  to fix until a host offers files=2.
 - Live pairing test on Windows 11 ARM (UTM, x64 emulation) against Sill for Mac 0.7.0
   (2026-12-10): installer, discovery, pairing, Desktop stream and the Tour all worked.
   Two defects found and fixed: a Mac named in Japanese drew as tofu boxes (no CJK

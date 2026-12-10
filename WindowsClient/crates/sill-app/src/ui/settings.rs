@@ -32,6 +32,13 @@ pub struct SettingsUi {
     pub want_pair: bool,
     /// Take the Tour was tapped: the stream screen starts the tour.
     pub want_tour: bool,
+    /// Where the middle list is scrolled to, kept across frames so the keyboard can move it
+    /// (the wheel writes the same place through the ScrollArea's state).
+    scroll_offset: f32,
+    /// How far the list could scroll last frame (content height minus the viewport): the End
+    /// key's target. A huge sentinel offset is not safe — f32::MAX turned into NaN inside
+    /// egui's layout and panicked (seen in the mock, 2026-12-11).
+    max_offset: f32,
 }
 
 impl SettingsUi {
@@ -58,9 +65,28 @@ impl SettingsUi {
         ui.add_space(10.0);
 
         let max_h = (ui.available_height() - FOOT_HEIGHT).max(80.0);
-        egui::ScrollArea::vertical()
+        // Keyboard scrolling: while the panel is open the scroll keys are not sent to the Mac
+        // (input.rs), they land here. A keyboard user has no wheel, and the lower groups —
+        // quality, updates — must be reachable without one.
+        let mut offset = self.scroll_offset;
+        ui.input(|i| {
+            if i.key_pressed(Key::PageDown) {
+                offset += max_h * 0.9;
+            }
+            if i.key_pressed(Key::PageUp) {
+                offset -= max_h * 0.9;
+            }
+            if i.key_pressed(Key::Home) {
+                offset = 0.0;
+            }
+            if i.key_pressed(Key::End) {
+                offset = self.max_offset;
+            }
+        });
+        let sa = egui::ScrollArea::vertical()
             .id_salt("settings-scroll")
             .max_height(max_h)
+            .vertical_scroll_offset(offset.max(0.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -76,6 +102,10 @@ impl SettingsUi {
                 self.want_pair |= pair;
                 self.want_tour |= tour;
             });
+        // Where the list actually stopped (the wheel and the scrollbar move it too), and how
+        // far it could go: next frame's End key target.
+        self.scroll_offset = sa.state.clamped_offset().y;
+        self.max_offset = (sa.content_size.y - max_h).max(0.0);
 
         ui.add_space(8.0);
         if foot(ui, mac) {

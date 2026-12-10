@@ -651,6 +651,7 @@ impl StreamUi {
                 video: vrect,
                 pointer_over,
                 keys_active,
+                panel_open: self.settings,
                 cfg: Cfg {
                     key_repeat: model.stream.mac_key_repeat,
                     windows_key_is_command: model.prefs.windows_key_is_command,

@@ -82,6 +82,23 @@ cargo build --release -p sill-app
 
 ## Just landed
 
+- **Verification follow-ups, 2026-12-11** (branch `remaining-units`): the Settings
+  "does not scroll" report is diagnosed. The real app under Xvfb with synthetic X11
+  wheel events scrolls the panel correctly, so the app takes ordinary wheel input;
+  in the UTM VM the synthetic channel's button/wheel/key events never reach the
+  guest at all (pointer marker lands, nothing responds — UTM toolbar AX clicks
+  work, guest input does not). One real app defect was found and fixed: with the
+  Settings panel open, PageUp/PageDown/Home/End were forwarded to the Mac, so the
+  panel could not be keyboard-scrolled at all. input.rs now keeps those keys for
+  the panel while it is open and settings.rs scrolls with them (End targets the
+  measured max offset — an f32::MAX sentinel panicked egui with a NaN size).
+  Verified in the mock (wheel/PageDown/End/Home) and by a new input unit test.
+  Files: source-checked, not a bug — a shipping 0.7.0 host advertises files v1
+  (takes) only; `filesGives` needs a test-host pick, so Get Files correctly stays
+  hidden. Still blocked on guest input in the VM (needs a working input path or
+  the user at the keyboard): live file send drag, clipboard both ways, Pair This
+  PC / Tour replay / update-check clicks, multi-display, Narrator sign-off,
+  SmartScreen via an in-guest Edge download.
 - **Remaining units, all five, Windows CI green 2026-12-10** (branch `remaining-units`,
   pushed to Blackphi6/sillfromwindows only): file transfer + clipboard images
   (`e2bbde3b`), Pair This PC kind 21 (`dfccadf6`), Take the Tour + Ctrl+wheel zoom

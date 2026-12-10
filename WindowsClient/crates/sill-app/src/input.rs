@@ -76,6 +76,9 @@ pub struct Frame<'a> {
     pub pointer_over: bool,
     /// The picture has the keyboard (no text field has it).
     pub keys_active: bool,
+    /// A panel that scrolls with the keyboard (Settings) is open over the picture: PageUp,
+    /// PageDown, Home and End move its list instead of going to the Mac.
+    pub panel_open: bool,
     pub cfg: Cfg,
 }
 
@@ -328,6 +331,21 @@ impl InputState {
                     repeat,
                     modifiers,
                 } if f.keys_active => {
+                    // An open panel keeps the scroll keys for its own list (settings.rs reads
+                    // them there). A release still goes out when the press was sent before the
+                    // panel opened: it sits in held_keys, and the release branch below finds it.
+                    if f.panel_open
+                        && *pressed
+                        && matches!(
+                            key,
+                            egui::Key::PageUp
+                                | egui::Key::PageDown
+                                | egui::Key::Home
+                                | egui::Key::End
+                        )
+                    {
+                        continue;
+                    }
                     let k = physical_key.unwrap_or(*key);
                     let Some(u) = keymap::hid_usage(k) else {
                         continue;
@@ -516,6 +534,7 @@ mod tests {
             video: video(),
             pointer_over: true,
             keys_active: true,
+            panel_open: false,
             cfg: Cfg {
                 key_repeat,
                 windows_key_is_command: false,
@@ -963,6 +982,44 @@ mod tests {
                 modifiers: 0
             }]
         );
+    }
+
+    #[test]
+    fn scroll_keys_stay_with_an_open_panel_and_a_held_key_still_releases() {
+        let mut s = InputState::default();
+        // Panel closed: PageDown goes to the Mac (HID 0x4E) and is held.
+        let out = s.process(&frame(
+            &[key(Key::PageDown, true, Modifiers::NONE)],
+            Modifiers::NONE,
+            true,
+        ));
+        assert_eq!(
+            out,
+            vec![InputEvent::Key {
+                hid_usage: 0x4E,
+                down: true,
+                modifiers: 0
+            }]
+        );
+        // Panel open: a PageUp press is the panel's, nothing is sent.
+        let ev = [key(Key::PageUp, true, Modifiers::NONE)];
+        let mut f = frame(&ev, Modifiers::NONE, true);
+        f.panel_open = true;
+        assert!(s.process(&f).is_empty());
+        // The PageDown pressed before the panel opened still releases under it.
+        let ev = [key(Key::PageDown, false, Modifiers::NONE)];
+        let mut f = frame(&ev, Modifiers::NONE, true);
+        f.panel_open = true;
+        let out = s.process(&f);
+        assert_eq!(
+            out,
+            vec![InputEvent::Key {
+                hid_usage: 0x4E,
+                down: false,
+                modifiers: 0
+            }]
+        );
+        assert!(!s.anything_held());
     }
 
     #[test]
