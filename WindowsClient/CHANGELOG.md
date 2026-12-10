@@ -7,7 +7,9 @@
   fallback face after Segoe UI — Yu Gothic/Meiryo/MS Gothic, YaHei and Malgun are now
   read at run time as fallbacks), and a discovered Mac's pairing card asked for its
   address again (the ask's host now fills the Address field, and the Code field takes
-  focus).
+  focus). Disconnecting after that pairing also landed back on the Add a Mac card with
+  the spent code still filled in; an ask-opened card now closes itself once pairing is
+  idle again.
 - Update check (W-43, D3): Settings › This PC › Check for Updates asks GitHub for the
   Windows fork's latest release, compares versions (not strings), and offers Open
   Release Page when one is newer. It never downloads or installs anything; offline or

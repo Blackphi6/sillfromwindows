@@ -32,6 +32,10 @@ pub struct ConnectUi {
     focus_code: bool,
     /// The last PairingState seen, to open the card when a Mac shows its code.
     last_code_shown: bool,
+    /// The card was opened by a discovered Mac showing its code, not by hand: once pairing
+    /// is back to idle (paired, streamed, disconnected) the card is stale and closes itself,
+    /// so the spent code is not left on screen (found live 2026-12-10).
+    card_from_ask: bool,
     /// The saved Mac whose New Group dialog is up (ContentView.swift:1190-1200).
     new_group_for: Option<String>,
     new_group_name: String,
@@ -45,6 +49,7 @@ impl ConnectUi {
         let shown = matches!(c.pairing, PairingState::CodeShown { .. });
         if shown && !self.last_code_shown {
             self.open_card();
+            self.card_from_ask = true;
             // A discovered Mac's ask already reached it: fill its address in, so the card
             // asks only for the code (live 2026-12-10 it asked for both).
             if let PairingState::CodeShown {
@@ -58,6 +63,12 @@ impl ConnectUi {
             }
         }
         self.last_code_shown = shown;
+        if self.card_from_ask && matches!(c.pairing, PairingState::Idle) {
+            self.adding = false;
+            self.card_from_ask = false;
+            self.code.clear();
+            self.address.clear();
+        }
 
         egui::Panel::bottom("connect-footer")
             .show_separator_line(false)
@@ -106,6 +117,7 @@ impl ConnectUi {
 
     fn close_card(&mut self, tx: &Sender<Command>) {
         self.adding = false;
+        self.card_from_ask = false;
         self.code.clear();
         self.address.clear();
         let _ = tx; // Cancel only folds the card; a pairing in flight is the controller's.
