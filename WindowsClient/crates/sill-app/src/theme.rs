@@ -117,6 +117,60 @@ impl Default for BarMetrics {
     }
 }
 
+/// WCAG contrast ratio between two palette colours (W-28's measurable part).
+#[cfg(test)]
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    fn lum(c: Color32) -> f32 {
+        let f = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Windows high contrast is on (SPI_GETHIGHCONTRAST), or the test hook says so.
+/// egui has no high-contrast palette of its own and Sill's surfaces are painted from
+/// the tokens above, so what changes is egui's own widgets: pure black/white/yellow
+/// fills and a thicker focus edge. The tokens themselves already clear WCAG AA for
+/// text (see the tests); a Narrator/high-contrast-theme pass on real Windows is
+/// still owed (docs/windows-client/accessibility.md).
+pub fn high_contrast() -> bool {
+    std::env::var_os("SILL_TEST_HIGH_CONTRAST").is_some() || system_high_contrast()
+}
+
+#[cfg(not(windows))]
+fn system_high_contrast() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn system_high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut hc = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.cbSize,
+            Some(&mut hc as *mut _ as *mut core::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    ok.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
 pub fn apply(ctx: &egui::Context) {
     add_fonts(ctx);
     // Sill is dark-only, as the iOS stream screen (Palette): one theme, whatever Windows says.
@@ -144,6 +198,27 @@ pub fn apply(ctx: &egui::Context) {
         v.widgets.active.weak_bg_fill = CONTROL_OPEN;
         v.widgets.active.bg_fill = CONTROL_OPEN;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, HAIRLINE);
+        if high_contrast() {
+            // Windows high contrast: egui's own widgets go black/white/yellow with a
+            // plainly visible focus edge (the painted surfaces keep the tokens).
+            v.panel_fill = Color32::BLACK;
+            v.window_fill = Color32::BLACK;
+            v.extreme_bg_color = Color32::BLACK;
+            v.faint_bg_color = Color32::BLACK;
+            v.override_text_color = Some(Color32::WHITE);
+            v.hyperlink_color = Color32::YELLOW;
+            v.selection.bg_fill = Color32::YELLOW;
+            v.selection.stroke.color = Color32::BLACK;
+            v.widgets.inactive.bg_fill = Color32::BLACK;
+            v.widgets.inactive.weak_bg_fill = Color32::BLACK;
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(2.0, Color32::WHITE);
+            v.widgets.hovered.bg_fill = Color32::from_gray(40);
+            v.widgets.hovered.weak_bg_fill = Color32::from_gray(40);
+            v.widgets.hovered.bg_stroke = egui::Stroke::new(2.0, Color32::YELLOW);
+            v.widgets.active.bg_fill = Color32::YELLOW;
+            v.widgets.active.weak_bg_fill = Color32::YELLOW;
+            v.widgets.active.bg_stroke = egui::Stroke::new(2.0, Color32::YELLOW);
+        }
         // The Settings footnotes and group titles are indented for their 14 pt inset, not a tree.
         v.indent_has_left_vline = false;
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
@@ -231,4 +306,30 @@ fn add_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_colours_clear_wcag_aa_on_their_surfaces() {
+        for (fg, bg) in [
+            (TEXT, BAR),
+            (TEXT, PANEL),
+            (TEXT, CONTROL),
+            (MUTED, PANEL),
+            (MUTED, BAR),
+            (BAR_LABEL, CONTROL),
+            (ACCENT, CONTROL),
+            (WARN, PANEL),
+        ] {
+            assert!(
+                contrast(fg, bg) >= 4.5,
+                "{fg:?} on {bg:?}: {}",
+                contrast(fg, bg)
+            );
+        }
+        assert!(contrast(Color32::WHITE, Color32::BLACK) > 20.0);
+    }
 }

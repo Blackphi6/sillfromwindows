@@ -1,6 +1,14 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Accessibility pass (W-28): the picture no longer traps Tab or steals the keyboard
+  back (Tab reaches the bar and overlays; arrows/Escape stay the Mac's), every custom
+  control draws a 2 pt focus ring, the picture and the files progress bar carry
+  AccessKit names, Settings/drawer clamp at 200% scaling (`SILL_TEST_SCALE` hook),
+  Windows high contrast (`SPI_GETHIGHCONTRAST`) switches egui's widgets to
+  black/white/yellow, and the palette's text pairs are test-measured at WCAG AA.
+  What still needs Narrator on real Windows is listed in
+  `docs/windows-client/accessibility.md`.
 - Take the Tour (W-36): four short cards in TourPolicy version 3's shape (one idea a
   card, at most four rows), worded for a mouse and keyboard — click, right-click,
   drag, wheel, Ctrl+wheel zoom; windows and Desktop; files, clipboard and keys;

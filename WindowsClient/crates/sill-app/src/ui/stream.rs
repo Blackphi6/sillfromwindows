@@ -182,7 +182,7 @@ impl StreamUi {
                 .fixed_pos(pos2(rest.left() + 12.0, rest.top() + 10.0))
                 .show(ctx, |ui| {
                     widgets::panel_frame().show(ui, |ui| {
-                        ui.set_width(m.drawer_w - 28.0);
+                        ui.set_width((m.drawer_w - 28.0).min(rest.width() - 52.0).max(200.0));
                         ui.set_height(rest.height() - 34.0);
                         self.drawer_ui(ui, model, tx);
                     });
@@ -192,10 +192,13 @@ impl StreamUi {
             let mut keep = true;
             egui::Area::new(Id::unique("settings"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(pos2(rest.right() - m.settings_w - 12.0, rest.top() + 10.0))
+                .fixed_pos(pos2(
+                    (rest.right() - m.settings_w - 12.0).max(rest.left() + 12.0),
+                    rest.top() + 10.0,
+                ))
                 .show(ctx, |ui| {
                     widgets::panel_frame().show(ui, |ui| {
-                        ui.set_width(m.settings_w - 28.0);
+                        ui.set_width((m.settings_w - 28.0).min(rest.width() - 52.0).max(200.0));
                         ui.set_height(rest.height() - 34.0);
                         keep = self.settings_ui.show(ui, model, tx);
                     });
@@ -560,23 +563,49 @@ impl StreamUi {
         // The picture is one focusable surface: it keeps the keyboard unless a text field has it.
         let id = Id::unique("sill-stream-picture");
         let resp = ui.interact(panel, id, Sense::click_and_drag());
-        resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, "Mac screen"));
-        // A text field (the drawer's search, the Settings panel's) keeps its keys; otherwise the
-        // picture takes the keyboard back, also after a bar button was clicked.
+        let mut picture_label = format!(
+            "Mac screen{}. Keys and clicks go to the Mac. Tab moves to Sill’s controls.",
+            if model.stream.mac_name.is_empty() {
+                String::new()
+            } else {
+                format!(" of {}", model.stream.mac_name)
+            }
+        );
+        if let Some(cover) = &model.stream.cover {
+            picture_label.push_str(&format!(" {}", cover.title));
+            if let Some(d) = &cover.detail {
+                picture_label.push_str(&format!(" {d}"));
+            }
+        }
+        if let Some(line) = &model.stream.reconnecting {
+            picture_label.push_str(&format!(" {line}"));
+        }
+        resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, &picture_label));
+        // The picture takes the keyboard when nothing has it, or when it is clicked;
+        // it never steals it back (W-28: Tab must reach the bar and the overlays).
+        // Arrows and Escape stay the Mac's while the picture has focus; Tab does not.
         let typing = ctx.text_edit_focused();
-        if !typing {
+        if !typing && (resp.clicked() || ctx.memory(|m| m.focused().is_none())) {
             ctx.memory_mut(|m| {
                 m.request_focus(id);
                 m.set_focus_lock_filter(
                     id,
                     egui::EventFilter {
-                        tab: true,
+                        tab: false,
                         horizontal_arrows: true,
                         vertical_arrows: true,
                         escape: true,
                     },
                 );
             });
+        }
+        if resp.has_focus() && !typing {
+            ui.painter().rect_stroke(
+                panel.shrink(1.0),
+                CornerRadius::ZERO,
+                Stroke::new(2.0, theme::ACCENT),
+                StrokeKind::Inside,
+            );
         }
         let keys_active = !typing && ctx.memory(|m| m.has_focus(id));
 
@@ -1132,6 +1161,9 @@ impl StreamUi {
                 active,
                 resp.hovered() || resp.dragged(),
             );
+            if resp.has_focus() {
+                widgets::focus_ring(ui.painter(), rect, m.thumb_radius);
+            }
             let resp = resp.on_hover_text(format!("{} — {}", w.title, w.app_name));
             if resp.clicked() {
                 self.drawer = false;
@@ -1440,7 +1472,10 @@ fn files_chip(ui: &mut egui::Ui, panel: Rect, chip: &crate::model::FileChip, tx:
                         .color(theme::MUTED),
                 );
                 if let Some(p) = chip.progress {
-                    ui.add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).desired_width(width - 28.0));
+                    let bar = ui
+                        .add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).desired_width(width - 28.0));
+                    let pct = format!("{} percent", (p.clamp(0.0, 1.0) * 100.0).round() as i32);
+                    bar.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, &pct));
                 }
                 ui.horizontal(|ui| {
                     if chip.asking {
@@ -1492,6 +1527,9 @@ fn app_row(
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    if resp.has_focus() {
+        widgets::focus_ring(ui.painter(), rect, 10);
+    }
     let fill = if active {
         theme::CONTROL_OPEN
     } else if resp.hovered() {

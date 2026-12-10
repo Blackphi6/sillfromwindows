@@ -21,6 +21,17 @@ pub enum Icon {
     Folder,
 }
 
+/// The keyboard focus ring every custom control draws (W-28): 2 pt accent, inside
+/// the control's own corners, so Tab's place is always visible.
+pub fn focus_ring(p: &egui::Painter, rect: Rect, radius: u8) {
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(radius),
+        Stroke::new(2.0, theme::ACCENT),
+        StrokeKind::Inside,
+    );
+}
+
 pub fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     let s = rect.width().min(rect.height());
     let c = rect.center();
@@ -176,6 +187,9 @@ pub fn bar_button(
         FontId::proportional(theme::TEXT_BAR_LABEL),
         label_color,
     );
+    if resp.has_focus() {
+        focus_ring(p, rect, radius);
+    }
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, hint));
     resp.on_hover_text(hint)
 }
@@ -226,6 +240,9 @@ pub fn bar_text_button(
             theme::BAR_LABEL
         }),
     );
+    if resp.has_focus() {
+        focus_ring(p, rect, radius);
+    }
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, hint));
     resp.on_hover_text(hint)
 }
@@ -258,6 +275,9 @@ pub fn switch(ui: &mut Ui, on: bool, enabled: bool, name: &str) -> Response {
         12.0,
         Stroke::new(1.0, Color32::from_black_alpha(40)),
     );
+    if resp.has_focus() {
+        focus_ring(p, rect, 15);
+    }
     resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, on, name));
     resp
 }
@@ -292,6 +312,9 @@ pub fn segmented(ui: &mut Ui, options: &[(&str, bool)], name: &str) -> Option<us
         );
         if *on {
             p.rect_filled(seg, CornerRadius::same(7), theme::SEGMENT_ON);
+        }
+        if resp.has_focus() {
+            focus_ring(p, seg, 7);
         }
         p.text(
             seg.center(),

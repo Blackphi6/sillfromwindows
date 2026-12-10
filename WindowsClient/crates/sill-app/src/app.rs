@@ -74,6 +74,14 @@ impl Harness {
 impl SillApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+        // TEST ONLY: SILL_TEST_SCALE=2 draws at 200% (the scaling check, W-28).
+        if let Some(scale) = std::env::var("SILL_TEST_SCALE")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|s| (0.5..=4.0).contains(s))
+        {
+            cc.egui_ctx.set_pixels_per_point(scale);
+        }
         let ctx = cc.egui_ctx.clone();
         let waker = Arc::new(move || ctx.request_repaint());
         // TEST ONLY: SILL_TEST_MOCK=<case> draws labelled sample data (ui/mock.rs) with no

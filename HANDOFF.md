@@ -148,9 +148,11 @@ cargo build --release -p sill-app
 4. **Off-console view** (upstream `Hello.offConsoleView`, `LockedMac.viewLine`, PR #316/#340). This
    is privacy-sensitive: it shows the session's desktop while another user is on the Mac. Only add
    it if Enrico explicitly wants it, with a clear opt-in.
-5. **Accessibility and Windows conventions.** Narrator/UI Automation names and notifications,
-   keyboard focus rings and reachability, high contrast, 200% scaling. The buttons and switches have
-   accesskit roles now; the picture and overlays need a pass. Plan W-28.
+5. **Accessibility — code pass done 2026-12-10** (branch `remaining-units`, plan W-28):
+   no Tab trap on the picture, focus rings on every custom control, AccessKit names
+   incl. picture and progress, 200% clamping, Windows high-contrast detection for
+   egui widgets, WCAG AA contrast measured in tests. Narrator sign-off on real
+   Windows is still owed — the checklist is `docs/windows-client/accessibility.md`.
 6. **Ship.** The Inno Setup script (`WindowsClient/Sill.iss`) and the package script exist and
    register the `sill://` handler per-user; the full install → launch → uninstall cycle is
    verified on the Windows CI runner (Blackphi6 fork, run 48278738858, setup exe uploaded as
