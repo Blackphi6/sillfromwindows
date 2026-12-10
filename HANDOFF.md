@@ -82,6 +82,16 @@ cargo build --release -p sill-app
 
 ## Just landed
 
+- **Remaining units, all five, Windows CI green 2026-12-10** (branch `remaining-units`,
+  pushed to Blackphi6/sillfromwindows only): file transfer + clipboard images
+  (`e2bbde3b`), Pair This PC kind 21 (`dfccadf6`), Take the Tour + Ctrl+wheel zoom
+  (`3e620b1f`), accessibility code pass (`04f1cf97`), update check + README words
+  (`de669520`). Windows CI run 48532261077
+  (https://github.com/Blackphi6/sillfromwindows/actions/runs/48532261077) all green:
+  check 17m31s (**322 tests passed / 0 failed**), package 8m8s (installer verified).
+  Live-Mac verification and Narrator sign-off remain owed (see Next work).
+
+
 0. **Connect screen parity (2026-12-09, branch `connect-screen-parity`, commits `a5e6d4e7` + `cbb0dff8`).**
    Tiles/list switch (persisted), group sections + New Group dialog, last-frame preview
    per saved Mac, full row/tile context menu. VM checks green (fmt, clippy, 311/312
