@@ -247,8 +247,21 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
+/// The CJK faces Windows ships, as fallbacks after Segoe UI: a Mac named in Japanese (or
+/// Chinese, or Korean) drew as tofu boxes live on 2026-12-10, because neither Segoe UI nor
+/// Segoe UI Symbol carries those glyphs. First existing face per script, read at run time and
+/// never shipped, like the rest.
+const CJK_FALLBACKS: &[(&str, &str)] = &[
+    ("cjk-ja", r"C:\Windows\Fonts\YuGothM.ttc"),
+    ("cjk-ja-meiryo", r"C:\Windows\Fonts\meiryo.ttc"),
+    ("cjk-ja-gothic", r"C:\Windows\Fonts\msgothic.ttc"),
+    ("cjk-zh", r"C:\Windows\Fonts\msyh.ttc"),
+    ("cjk-ko", r"C:\Windows\Fonts\malgun.ttf"),
+];
+
 /// Segoe UI as the UI face, as the iPad uses SF Pro; the Mac's key symbols and arrows from Segoe UI
-/// Symbol. Read at run time and never shipped. Linux falls back to DejaVu, as before.
+/// Symbol, and CJK names from the faces above. Read at run time and never shipped. Linux falls
+/// back to DejaVu, as before.
 fn add_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let mut add = |name: &str, path: &str, family: egui::FontFamily, front: bool| {
@@ -292,6 +305,22 @@ fn add_fonts(ctx: &egui::Context) {
                     .push("symbols".into());
             }
         }
+        for (name, path) in CJK_FALLBACKS {
+            let Ok(bytes) = std::fs::read(path) else {
+                continue;
+            };
+            fonts.font_data.insert(
+                (*name).into(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                fonts
+                    .families
+                    .entry(family)
+                    .or_default()
+                    .push((*name).into());
+            }
+        }
     } else if let Ok(bytes) = std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") {
         fonts.font_data.insert(
             "symbols".into(),
@@ -311,6 +340,19 @@ fn add_fonts(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cjk_fallbacks_are_windows_font_files_with_unique_names() {
+        let mut names: Vec<&str> = CJK_FALLBACKS.iter().map(|(n, _)| *n).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), CJK_FALLBACKS.len());
+        for (_, path) in CJK_FALLBACKS {
+            assert!(path.starts_with(r"C:\Windows\Fonts\"), "{path}");
+        }
+        // Japanese first: the live tofu was a Japanese Mac name.
+        assert!(CJK_FALLBACKS[0].1.contains("YuGoth"));
+    }
 
     #[test]
     fn text_colours_clear_wcag_aa_on_their_surfaces() {

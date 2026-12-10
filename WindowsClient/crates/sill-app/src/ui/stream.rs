@@ -1751,6 +1751,7 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
     if case == "stream-pairing" {
         s.pairing = PairingState::CodeShown {
             mac: "Sample Mac mini".into(),
+            address: None,
         };
     }
     if case == "stream-tour" {

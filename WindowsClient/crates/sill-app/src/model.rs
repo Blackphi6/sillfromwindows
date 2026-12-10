@@ -148,9 +148,12 @@ pub enum PairingState {
     Idle,
     /// Dialing and proving; the words say what is happening.
     Working(String),
-    /// The Mac answered "shown": its code is on its screen now.
+    /// The Mac answered "shown": its code is on its screen now. `address` is the host the ask
+    /// reached, when the connect screen knows it: the card fills it in, so only the code is
+    /// left to type (found live 2026-12-10: a discovered Mac's card asked for its address again).
     CodeShown {
         mac: String,
+        address: Option<String>,
     },
     Paired {
         mac: String,

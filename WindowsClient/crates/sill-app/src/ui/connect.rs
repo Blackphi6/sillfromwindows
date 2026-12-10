@@ -28,6 +28,8 @@ pub struct ConnectUi {
     code: String,
     /// Focus the Address field on the frame the card opens.
     focus_address: bool,
+    /// Focus the Code field instead, when the card opens with the address already filled.
+    focus_code: bool,
     /// The last PairingState seen, to open the card when a Mac shows its code.
     last_code_shown: bool,
     /// The saved Mac whose New Group dialog is up (ContentView.swift:1190-1200).
@@ -43,6 +45,17 @@ impl ConnectUi {
         let shown = matches!(c.pairing, PairingState::CodeShown { .. });
         if shown && !self.last_code_shown {
             self.open_card();
+            // A discovered Mac's ask already reached it: fill its address in, so the card
+            // asks only for the code (live 2026-12-10 it asked for both).
+            if let PairingState::CodeShown {
+                address: Some(address),
+                ..
+            } = &c.pairing
+            {
+                self.address = address.clone();
+                self.focus_address = false;
+                self.focus_code = true;
+            }
         }
         self.last_code_shown = shown;
 
@@ -556,7 +569,7 @@ impl ConnectUi {
             PairingState::Working(_) | PairingState::Paired { .. }
         );
         let shown = match pairing {
-            PairingState::CodeShown { mac } => Some(mac.clone()),
+            PairingState::CodeShown { mac, .. } => Some(mac.clone()),
             _ => None,
         };
         ui.add(egui::Label::new(
@@ -590,6 +603,7 @@ impl ConnectUi {
                 addr.request_focus();
                 self.focus_address = false;
             }
+            let focus_code = std::mem::take(&mut self.focus_code);
             let code_label = ui.label(RichText::new("Code").size(SIZE_BODY).color(theme::MUTED));
             let code = ui.add(
                 TextEdit::singleline(&mut self.code)
@@ -599,6 +613,9 @@ impl ConnectUi {
                     .margin(vec2(10.0, 8.0)),
             );
             code.clone().labelled_by(code_label.id);
+            if focus_code {
+                code.request_focus();
+            }
             if code.changed() {
                 let before = self.code.clone();
                 let digits: String = before
@@ -786,7 +803,7 @@ fn pairing_state(ui: &mut Ui, p: &PairingState) {
                 ui.label(RichText::new(words).size(SIZE_BODY).color(theme::MUTED));
             });
         }
-        PairingState::CodeShown { mac } => {
+        PairingState::CodeShown { mac, .. } => {
             ui.label(
                 RichText::new(format!("{mac} is showing a code now."))
                     .size(SIZE_BODY)
@@ -975,6 +992,7 @@ pub fn mock_case(case: &str, model: &mut AppModel) -> bool {
         "connect-card" => {
             c.pairing = PairingState::CodeShown {
                 mac: "Sample Studio".into(),
+                address: Some("192.168.1.20".into()),
             };
         }
         "connect-pairing" => {

@@ -1301,11 +1301,17 @@ impl Controller {
         let name = a.name;
         match a.result {
             Ok(AskAnswer::Shown { mac_fingerprint } | AskAnswer::OpenOnMac { mac_fingerprint }) => {
+                let address = host_of_target(&a.target);
                 self.pending_ask = Some(PendingAsk {
                     target: a.target,
                     fp: mac_fingerprint,
                 });
-                self.update(|m| m.connect.pairing = PairingState::CodeShown { mac: name });
+                self.update(|m| {
+                    m.connect.pairing = PairingState::CodeShown {
+                        mac: name,
+                        address: (!address.is_empty()).then_some(address),
+                    }
+                });
             }
             Ok(AskAnswer::Locked { .. }) => {
                 let w = format!("{name} is locked. Unlock it, then try again.");
@@ -1341,7 +1347,7 @@ impl Controller {
         }
         self.overlay_pairing = true;
         self.send(MessageKind::PairingWanted, Vec::new());
-        self.update(|m| m.stream.pairing = PairingState::CodeShown { mac });
+        self.update(|m| m.stream.pairing = PairingState::CodeShown { mac, address: None });
     }
 
     /// The typed code from the overlay: pair at this session's own Mac, pinned to the
@@ -1436,13 +1442,8 @@ impl Controller {
     /// The target for a typed address: the one an ask answered (its port, its key) when the host
     /// is the same, else the typed one on the remote door's port.
     fn pairing_target(&self, p: &ParsedAddress) -> (String, Option<[u8; 32]>) {
-        let host_of = |t: &str| -> String {
-            t.rsplit_once(':')
-                .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']').to_string())
-                .unwrap_or_default()
-        };
         if let Some(ask) = &self.pending_ask {
-            if p.port.is_none() && host_of(&ask.target) == p.host {
+            if p.port.is_none() && host_of_target(&ask.target) == p.host {
                 return (ask.target.clone(), Some(ask.fp));
             }
             if ask.target == p.text() {
@@ -2102,5 +2103,27 @@ impl Controller {
                 self.back_to_connect(Some(reconnect::line(&name, reconnect::DIALS)), None);
             }
         }
+    }
+}
+
+/// The host part of a dial target (`192.168.0.44:7455`, `[fd7a::1]:7455`, `mac.local:7455`):
+/// what the pairing card shows in its Address field for a Mac the ask already reached.
+fn host_of_target(target: &str) -> String {
+    target
+        .rsplit_once(':')
+        .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']').to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod host_of_target_tests {
+    use super::host_of_target;
+
+    #[test]
+    fn host_of_target_strips_the_port() {
+        assert_eq!(host_of_target("192.168.0.44:7455"), "192.168.0.44");
+        assert_eq!(host_of_target("[fd7a:115c::1]:7455"), "fd7a:115c::1");
+        assert_eq!(host_of_target("mac.local:7455"), "mac.local");
+        assert_eq!(host_of_target(""), "");
     }
 }
