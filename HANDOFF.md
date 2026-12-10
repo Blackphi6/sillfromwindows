@@ -89,7 +89,17 @@ cargo build --release -p sill-app
   (`de669520`). Windows CI run 48532261077
   (https://github.com/Blackphi6/sillfromwindows/actions/runs/48532261077) all green:
   check 17m31s (**322 tests passed / 0 failed**), package 8m8s (installer verified).
-  Live-Mac verification and Narrator sign-off remain owed (see Next work).
+  Live-Mac verification done 2026-12-10 night in a UTM Windows 11 ARM VM against
+  the host MacBook Pro (details/screenshots in the operator's PLAN.md): mDNS discovery
+  across UTM shared NAT, pairing, Desktop + window stream, keyboard/mouse input,
+  Tour, disconnect/reconnect verified. Three live defects fixed on this branch:
+  CJK tofu in Mac names (runtime Windows font fallback), pairing-card address
+  prefill, stale pairing card after disconnect (`9a474afa`, `2e72a4a4`); fixed build
+  reinstalled in the guest and re-verified (の renders, pairing survived).
+  Not live-verified: file send/receive (host advertises files v1; synthetic drag
+  did not take), clipboard, Pair This PC / Tour replay / update-check clicks
+  (Settings panel did not scroll under synthetic input), Narrator sign-off,
+  multi-display hardware.
 
 
 0. **Connect screen parity (2026-12-09, branch `connect-screen-parity`, commits `a5e6d4e7` + `cbb0dff8`).**
