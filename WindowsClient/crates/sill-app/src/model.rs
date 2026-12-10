@@ -89,6 +89,13 @@ pub enum Command {
     DeclineIncomingFiles,
     CancelFiles,
     DismissFiles,
+    /// Pair This PC… over the stream: kind 21 asks the connected Mac to show its code.
+    PairThisPc,
+    /// The 12-digit code the Mac showed, typed in the pairing overlay.
+    PairThisPcWithCode {
+        code: String,
+    },
+    CancelPairThisPc,
     /// This device's own preferences (never sent): mute, share clipboard, reverse scrolling.
     SetPreference(Preference),
     /// The app is quitting: let every key and button go, say nothing more.
@@ -229,6 +236,8 @@ pub struct StreamModel {
     pub session_paired: Option<bool>,
     /// The files chip over the picture, while a transfer runs or just ended.
     pub files_chip: Option<FileChip>,
+    /// The Pair This PC overlay's state (kind 21 + the typed code).
+    pub pairing: PairingState,
     /// The Mac repeats held keys (WindowList.keyRepeat >= 1): send characters as keys.
     pub mac_key_repeat: bool,
     /// The Mac takes trackpad gestures (WindowList.gestures >= 1).

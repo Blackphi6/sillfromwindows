@@ -28,6 +28,10 @@ const FOOT_HEIGHT: f32 = theme::MIN_TARGET + 10.0;
 pub struct SettingsUi {
     /// When the panel first showed with no kind 16 yet (loading, then "Update Sill").
     waiting_since: Option<Instant>,
+    /// Pair This PC… was tapped: the stream screen opens the pairing overlay.
+    pub want_pair: bool,
+    /// Take the Tour was tapped: the stream screen starts the tour.
+    pub want_tour: bool,
 }
 
 impl SettingsUi {
@@ -68,7 +72,9 @@ impl SettingsUi {
                     }
                     _ => self.waiting(ui, mac),
                 }
-                this_pc_group(ui, model, tx);
+                let (pair, tour) = this_pc_group(ui, model, tx);
+                self.want_pair |= pair;
+                self.want_tour |= tour;
             });
 
         ui.add_space(8.0);
@@ -570,7 +576,9 @@ fn link_callout(
 
 // ---- this PC ----------------------------------------------------------------------------------
 
-fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
+fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) -> (bool, bool) {
+    let mut want_pair = false;
+    let want_tour = false;
     widgets::group_title(ui, "This PC");
     let prefs = &model.prefs;
     let pref = |p: Preference| {
@@ -640,6 +648,12 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
         ) {
             pref(Preference::WindowsKeyIsCommand(v));
         }
+        widgets::divider(ui);
+        widgets::settings_row(ui, "Pair This PC…", false, |ui| {
+            if ui.button("Pair…").clicked() {
+                want_pair = true;
+            }
+        });
     });
     if model.stream.mac_clipboard {
         widgets::footnote(
@@ -676,6 +690,17 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
         "Off: Ctrl does what Command does on the Mac, so Ctrl+C copies. On: the Windows key is Command.",
         false,
     );
+    widgets::footnote(
+        ui,
+        &if model.stream.session_paired == Some(true) {
+            format!(
+                "This PC is paired with {mac}. Pair This PC… pairs it again, over this connection."
+            )
+        } else {
+            format!("Pair This PC… asks {mac} to show its pairing code, so this PC can reach it away from home.")
+        },
+        false,
+    );
     ui.add_space(6.0);
     ui.add(
         egui::Label::new(
@@ -685,6 +710,7 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
         )
         .wrap(),
     );
+    (want_pair, want_tour)
 }
 
 fn foot(ui: &mut egui::Ui, mac: &str) -> bool {

@@ -1,6 +1,13 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Pair This PC… over the stream (W-37, kind 21): a Settings › This PC row opens a dim
+  overlay, asks the connected Mac to show its code, and takes the typed 12-digit code
+  (grouped, Damm-checked as on the connect screen), pairing at the session's own Mac
+  pinned to the key the session saw. The stream goes on underneath and input pauses
+  while the overlay is up; an away session says pairing works at home instead of
+  pretending a code is showing (the remote door ignores kind 21). Mock case
+  `stream-pairing`. Not yet tried against a live Mac.
 - Files (0.7.0 kinds 34/49) are driven in the app: the hello says `files: 1`; drop files
   onto the picture to send them to the Mac (with the drop point), a Files bar button offers
   Get Files (the Mac's Open panel, `pick`) and Cancel, and a chip over the picture shows

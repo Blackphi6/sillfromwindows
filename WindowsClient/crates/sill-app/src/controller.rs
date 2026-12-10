@@ -452,6 +452,8 @@ struct Controller {
     host_clipboard: Option<i64>,
     host_files: Option<i64>,
     files: Files,
+    /// A pairing started from the stream overlay: it must not move the session.
+    overlay_pairing: bool,
     shade: Option<words::Shade>,
     unlocking_since: Option<Instant>,
     session_paired: Option<bool>,
@@ -596,6 +598,7 @@ impl Controller {
             host_clipboard: None,
             host_files: None,
             files: Files::default(),
+            overlay_pairing: false,
             shade: None,
             unlocking_since: None,
             session_paired: None,
@@ -824,6 +827,13 @@ impl Controller {
             Command::DismissFiles => {
                 self.files.dismiss();
                 self.publish_files_chip();
+            }
+            Command::PairThisPc => self.pair_this_pc(),
+            Command::PairThisPcWithCode { code } => self.pair_this_pc_with_code(&code),
+            Command::CancelPairThisPc => {
+                self.gen += 1; // a pairing dial under way is forgotten
+                self.overlay_pairing = false;
+                self.update(|m| m.stream.pairing = PairingState::Idle);
             }
             Command::SetPreference(p) => self.set_preference(p),
             Command::Quit => self.quitting = true,
@@ -1282,6 +1292,82 @@ impl Controller {
         }
     }
 
+    /// Pair This PC… (kind 21 `pairingWanted`, PairingOverlay.swift): ask the connected
+    /// Mac to show its pairing code. The overlay then takes the typed code; the session
+    /// itself never moves. The remote door ignores kind 21, so an away session says so
+    /// instead of pretending a code is showing.
+    fn pair_this_pc(&mut self) {
+        let Some(live) = &self.live else { return };
+        let mac = live.mac.name.clone();
+        let away = self
+            .shared
+            .lock()
+            .ok()
+            .and_then(|m| m.stream.settings.as_ref().and_then(|s| s.away.clone()))
+            .is_some_and(|a| a.this_connection_away);
+        if away {
+            self.update(|m| {
+                m.stream.pairing = PairingState::Failed(format!(
+                    "Pair This PC works at home. Connect to {mac} on this network, then try again."
+                ))
+            });
+            return;
+        }
+        self.overlay_pairing = true;
+        self.send(MessageKind::PairingWanted, Vec::new());
+        self.update(|m| m.stream.pairing = PairingState::CodeShown { mac });
+    }
+
+    /// The typed code from the overlay: pair at this session's own Mac, pinned to the
+    /// key this session already saw (PairingOverlay's typed path).
+    fn pair_this_pc_with_code(&mut self, code: &str) {
+        let Some(identity) = self.need_identity() else {
+            return;
+        };
+        let Some(live) = &self.live else { return };
+        let mac = live.mac.clone();
+        let pin = live.session.mac_fingerprint;
+        let Some(addr) = mac.addresses.first().cloned() else {
+            self.update(|m| {
+                m.stream.pairing = PairingState::Failed(
+                    "Sill doesn’t know this Mac’s address. Pair from the connect screen instead."
+                        .into(),
+                )
+            });
+            return;
+        };
+        let target = match parse_address(&addr) {
+            Ok(p) => ParsedAddress {
+                port: Some(p.port.unwrap_or(mac.port)),
+                ..p
+            }
+            .text(),
+            Err(_) => addr,
+        };
+        self.overlay_pairing = true;
+        self.gen += 1;
+        let gen = self.gen;
+        let name = mac.name.clone();
+        self.update(|m| m.stream.pairing = PairingState::Working(format!("Pairing with {name}…")));
+        let tx = self.msg_tx.clone();
+        let device = self.device_name.clone();
+        let code = code.to_string();
+        let _ = std::thread::Builder::new()
+            .name("sill-pair-overlay".into())
+            .spawn(move || {
+                let result = pair_client::pair_with_code(
+                    &target,
+                    &code,
+                    Some(pin),
+                    &identity,
+                    &device,
+                    None,
+                    PAIR_TIMEOUT,
+                );
+                let _ = tx.send(Msg::Paired(PairDone { gen, result, name }));
+            });
+    }
+
     fn pair_code(&mut self, addr: &str, code: &str) {
         let Some(identity) = self.need_identity() else {
             return;
@@ -1374,6 +1460,7 @@ impl Controller {
         if p.gen != self.gen {
             return;
         }
+        let overlay = std::mem::take(&mut self.overlay_pairing);
         match p.result {
             Ok(saved) => {
                 match self.macs.iter_mut().find(|m| m.mac_id == saved.mac_id) {
@@ -1385,12 +1472,25 @@ impl Controller {
                 }
                 self.pending_ask = None;
                 let name = saved.name.clone();
-                self.update(|m| m.connect.pairing = PairingState::Paired { mac: name.clone() });
-                self.connect_row(&format!("saved:{}", saved.mac_id), false);
+                if overlay {
+                    // The stream never stopped; say so in the overlay and stay.
+                    self.update(|m| {
+                        m.stream.pairing = PairingState::Paired { mac: name.clone() };
+                        m.stream.session_paired = Some(true);
+                    });
+                    self.session_paired = Some(true);
+                } else {
+                    self.update(|m| m.connect.pairing = PairingState::Paired { mac: name.clone() });
+                    self.connect_row(&format!("saved:{}", saved.mac_id), false);
+                }
             }
             Err(e) => {
                 let w = words::pair_failure(&e, &p.name);
-                self.update(|m| m.connect.pairing = PairingState::Failed(w));
+                if overlay {
+                    self.update(|m| m.stream.pairing = PairingState::Failed(w));
+                } else {
+                    self.update(|m| m.connect.pairing = PairingState::Failed(w));
+                }
             }
         }
     }

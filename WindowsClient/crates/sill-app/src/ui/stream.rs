@@ -16,7 +16,9 @@ use super::settings::SettingsUi;
 use super::widgets::{self, Icon};
 
 use crate::input::{self, Cfg, InputState};
-use crate::model::{AppModel, Command, Cover, Picture, Screen, VideoFrame, VideoSlot};
+use crate::model::{
+    AppModel, Command, Cover, PairingState, Picture, Screen, VideoFrame, VideoSlot,
+};
 use crate::theme::{self, BarMetrics};
 /// Aa's detents (TextScale.swift): Off, then 0.5× to 1.5× in quarter steps.
 const SCALES: [f64; 5] = [0.5, 0.75, 1.0, 1.25, 1.5];
@@ -50,6 +52,9 @@ pub struct StreamUi {
     vp_candidate: Option<(Size2, f64)>,
     settings_ui: SettingsUi,
     menus: MenusUi,
+    /// The Pair This PC overlay over the picture, and its typed code.
+    pairing_overlay: bool,
+    pairing_code: String,
     /// Aa's scale (None = Off); kept across windows (TextScale: the value stays for the next).
     aa: Option<f64>,
     /// TEST ONLY: SILL_TEST_STREAM_OPEN=settings,drawer,menu,aa opens those at start.
@@ -87,6 +92,8 @@ impl StreamUi {
             vp_candidate: None,
             settings_ui: SettingsUi::default(),
             menus: MenusUi::default(),
+            pairing_overlay: test_open.iter().any(|o| o == "pairing"),
+            pairing_code: String::new(),
             aa: None,
             drawer_focus: drawer,
             panel: (0.0, 0.0),
@@ -182,6 +189,145 @@ impl StreamUi {
             if !keep {
                 self.settings = false;
             }
+        }
+        if std::mem::take(&mut self.settings_ui.want_pair) {
+            self.settings = false;
+            self.drawer = false;
+            self.pairing_overlay = true;
+            self.pairing_code.clear();
+            let _ = tx.send(Command::PairThisPc);
+        }
+        if self.pairing_overlay {
+            self.pairing_overlay_ui(ctx, rest, model, tx);
+        }
+    }
+
+    /// Pair This PC… over the stream (PairingOverlay.swift, typed path only — a PC has
+    /// no scanner): the Mac shows its code (kind 21, sent when this opened), the code
+    /// is typed here, and the stream goes on underneath. Input to the Mac pauses.
+    fn pairing_overlay_ui(
+        &mut self,
+        ctx: &egui::Context,
+        rest: Rect,
+        model: &AppModel,
+        tx: &Sender<Command>,
+    ) {
+        let mac = if model.stream.mac_name.is_empty() {
+            "your Mac".to_string()
+        } else {
+            model.stream.mac_name.clone()
+        };
+        egui::Area::new(Id::unique("pairing-backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rest.min)
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(rest.size(), Sense::click());
+                ui.painter()
+                    .rect_filled(r, 0, Color32::from_black_alpha(215));
+            });
+        let width = 420.0_f32.min(rest.width() - 32.0).max(280.0);
+        let mut close = false;
+        egui::Area::new(Id::unique("pairing-overlay"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos2(
+                rest.center().x - width / 2.0,
+                rest.top() + (rest.height() * 0.22),
+            ))
+            .show(ctx, |ui| {
+                widgets::panel_frame().show(ui, |ui| {
+                    ui.set_width(width - 28.0);
+                    ui.label(
+                        RichText::new(format!("Enter the Code from {mac}"))
+                            .size(17.0)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    let line = match &model.stream.pairing {
+                        PairingState::CodeShown { .. } => {
+                            format!("{mac} is showing a code now. Type it here.")
+                        }
+                        PairingState::Working(w) => w.clone(),
+                        PairingState::Paired { mac } => format!("Paired with {mac}."),
+                        PairingState::Failed(w) => w.clone(),
+                        PairingState::Idle => {
+                            format!("Asking {mac} to show its code…")
+                        }
+                    };
+                    ui.label(
+                        RichText::new(line)
+                            .size(theme::TEXT_SMALL)
+                            .color(theme::MUTED),
+                    );
+                    ui.add_space(theme::GAP);
+                    let working = matches!(model.stream.pairing, PairingState::Working(_));
+                    let paired = matches!(model.stream.pairing, PairingState::Paired { .. });
+                    if !paired {
+                        let label = ui.label(
+                            RichText::new("Code")
+                                .size(theme::TEXT_SMALL)
+                                .color(theme::MUTED),
+                        );
+                        let field = ui.add_enabled(
+                            !working,
+                            egui::TextEdit::singleline(&mut self.pairing_code)
+                                .hint_text("0000 0000 0000")
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(f32::INFINITY)
+                                .margin(vec2(10.0, 8.0)),
+                        );
+                        field.clone().labelled_by(label.id);
+                        field.request_focus();
+                        if field.changed() {
+                            let digits: String = self
+                                .pairing_code
+                                .chars()
+                                .filter(|c| c.is_ascii_digit())
+                                .take(sill_net::damm::LENGTH)
+                                .collect();
+                            self.pairing_code = sill_net::damm::grouped(&digits);
+                        }
+                        let checked = sill_net::damm::check(&self.pairing_code);
+                        if matches!(checked, Err(sill_net::damm::Problem::Typo)) {
+                            ui.label(
+                                RichText::new("That code has a typo. Check it against your Mac.")
+                                    .size(theme::TEXT_SMALL)
+                                    .color(theme::WARN),
+                            );
+                        }
+                        ui.add_space(theme::GAP);
+                        ui.horizontal(|ui| {
+                            let ready = checked.is_ok() && !working;
+                            if ui
+                                .add_enabled(
+                                    ready,
+                                    egui::Button::new(
+                                        RichText::new("Pair").strong().color(Color32::BLACK),
+                                    )
+                                    .fill(theme::ACCENT)
+                                    .min_size(vec2(96.0, 40.0)),
+                                )
+                                .clicked()
+                            {
+                                if let Ok(code) = checked {
+                                    let _ = tx.send(Command::PairThisPcWithCode { code });
+                                }
+                            }
+                            if ui.button("Cancel").clicked() {
+                                close = true;
+                            }
+                        });
+                    } else if ui.button("Done").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            close = true;
+        }
+        if close {
+            self.pairing_overlay = false;
+            self.pairing_code.clear();
+            let _ = tx.send(Command::CancelPairThisPc);
         }
     }
 
@@ -305,18 +451,22 @@ impl StreamUi {
         let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
         let events = ctx.input(|i| i.events.clone());
         let mods = ctx.input(|i| i.modifiers);
-        let out = self.input.process(&input::Frame {
-            events: &events,
-            mods,
-            now,
-            video: vrect,
-            pointer_over,
-            keys_active,
-            cfg: Cfg {
-                key_repeat: model.stream.mac_key_repeat,
-                windows_key_is_command: model.prefs.windows_key_is_command,
-            },
-        });
+        let out = if self.pairing_overlay {
+            Vec::new() // the overlay holds the keyboard and pointer; the Mac waits
+        } else {
+            self.input.process(&input::Frame {
+                events: &events,
+                mods,
+                now,
+                video: vrect,
+                pointer_over,
+                keys_active,
+                cfg: Cfg {
+                    key_repeat: model.stream.mac_key_repeat,
+                    windows_key_is_command: model.prefs.windows_key_is_command,
+                },
+            })
+        };
         for e in out {
             let _ = tx.send(Command::Input(e));
         }
@@ -1285,6 +1435,7 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
             | "stream-other-user"
             | "stream-menu"
             | "stream-files"
+            | "stream-pairing"
     ) {
         return;
     }
@@ -1381,6 +1532,11 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
             asking: false,
             active: true,
         });
+    }
+    if case == "stream-pairing" {
+        s.pairing = PairingState::CodeShown {
+            mac: "Sample Mac mini".into(),
+        };
     }
     s.link_line = (case == "stream-desktop")
         .then(|| "The link can’t keep up with Pro. Lower it in Settings.".into());

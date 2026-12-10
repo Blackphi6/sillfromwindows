@@ -137,9 +137,10 @@ cargo build --release -p sill-app
    run 48288408004, 312/312 tests, installer artifact `Sill-windows-x64-setup`.
    What remains for this unit is a live pairing/stream check on real hardware
    (see the outstanding list in PLAN.md). Matrix rows C03–C08.
-2. **Pair This PC… over the stream** (upstream kind 21, iOS `PairingOverlay.swift`, plan W-37). Add
-   the Settings row and the overlay; the connect screen's pairing path can be reused. It needs the
-   host's code display and the 12-digit entry.
+2. **Pair This PC… over the stream — done in code 2026-12-10** (branch `remaining-units`):
+   Settings row, kind 21 ask, dim overlay with the typed 12-digit code, pairing pinned to
+   the session's key, input paused, away sessions told pairing is at-home. Mock case
+   `stream-pairing`; live Mac check outstanding.
 3. **Take the Tour** (plan W-36, `TourPolicy.swift`). The iPad shows a first-run tour and a
    "Take the Tour" row. Decide the Windows steps; the tour must pause input, as on iOS.
 4. **Off-console view** (upstream `Hello.offConsoleView`, `LockedMac.viewLine`, PR #316/#340). This
