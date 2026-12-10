@@ -590,6 +590,33 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
                 pref(Preference::ShareClipboard(v));
             }
             first = false;
+            if model.stream.mac_clipboard_images {
+                widgets::divider(ui);
+                if let Some(v) = widgets::toggle_row(
+                    ui,
+                    "Include Images",
+                    prefs.clipboard_images,
+                    prefs.share_clipboard,
+                    false,
+                ) {
+                    pref(Preference::ClipboardImages(v));
+                }
+            }
+        }
+        if model.stream.mac_files.unwrap_or(0) >= 1 {
+            if !first {
+                widgets::divider(ui);
+            }
+            if let Some(v) = widgets::toggle_row(
+                ui,
+                "Ask Before Receiving Files",
+                prefs.ask_before_receiving,
+                true,
+                false,
+            ) {
+                pref(Preference::AskBeforeReceiving(v));
+            }
+            first = false;
         }
         if !first {
             widgets::divider(ui);
@@ -622,6 +649,20 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
             } else {
                 format!("Nothing you copy goes between this PC and {mac} while this is off.")
             },
+            false,
+        );
+    }
+    if model.stream.mac_files.unwrap_or(0) >= 1 {
+        widgets::footnote(
+            ui,
+            &format!(
+                "Drop files onto the picture to send them to {mac}. Files {mac} sends you are saved to Downloads › Sill{}",
+                if prefs.ask_before_receiving {
+                    ", after Sill asks you."
+                } else {
+                    " without asking."
+                }
+            ),
             false,
         );
     }

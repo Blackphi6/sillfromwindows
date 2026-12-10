@@ -21,6 +21,7 @@ use sill_net::pairing::{parse_address, ParsedAddress};
 use sill_net::session::{CloseReason, DialError, Session, SessionConfig, SessionEvent};
 use sill_proto::audio::{AudioFormat, AudioMessage};
 use sill_proto::blobs;
+use sill_proto::files::FileTransfer;
 use sill_proto::framing::ParameterSets;
 use sill_proto::menu::{FetchMenu, MacMenu, PressMenuItem};
 use sill_proto::remote::{Goodbye, MacInfo};
@@ -31,6 +32,7 @@ use sill_proto::{wire, Message, MessageKind};
 use crate::clipboard;
 use crate::connection_list;
 use crate::discovery::Discovery;
+use crate::file_transfer::{self, Files};
 use crate::model::*;
 use crate::preview;
 use crate::store::Store;
@@ -448,6 +450,8 @@ struct Controller {
     last_source: Option<StreamSource>,
     clip: clipboard::Sync,
     host_clipboard: Option<i64>,
+    host_files: Option<i64>,
+    files: Files,
     shade: Option<words::Shade>,
     unlocking_since: Option<Instant>,
     session_paired: Option<bool>,
@@ -590,6 +594,8 @@ impl Controller {
             last_source: None,
             clip: clipboard::Sync::default(),
             host_clipboard: None,
+            host_files: None,
+            files: Files::default(),
             shade: None,
             unlocking_since: None,
             session_paired: None,
@@ -773,6 +779,52 @@ impl Controller {
                     self.send(MessageKind::Gesture, wire::encode(&g));
                 }
             }
+            Command::SendFiles { paths, drop } => {
+                let mac = self.mac_name();
+                if file_transfer::can_send(self.host_files, self.session_paired) {
+                    let out = self.files.send_files(paths, drop, &mac);
+                    self.send_files_out(out);
+                } else {
+                    let reason = if self.session_paired == Some(true) {
+                        sill_proto::files::file_reason::OFF
+                    } else {
+                        sill_proto::files::file_reason::NOT_PAIRED
+                    };
+                    self.files
+                        .refused_chip("Sending files".into(), reason, &mac);
+                }
+                self.publish_files_chip();
+            }
+            Command::GetFiles => {
+                if file_transfer::can_pick(self.host_files, self.session_paired) {
+                    let mac = self.mac_name();
+                    let out = self.files.pick_files(&mac);
+                    self.send_files_out(out);
+                    self.publish_files_chip();
+                }
+            }
+            Command::AcceptIncomingFiles => {
+                let mac = self.mac_name();
+                let out = self.files.accept_incoming(&mac);
+                self.send_files_out(out);
+                self.publish_files_chip();
+            }
+            Command::DeclineIncomingFiles => {
+                let mac = self.mac_name();
+                let out = self.files.decline_incoming(&mac);
+                self.send_files_out(out);
+                self.publish_files_chip();
+            }
+            Command::CancelFiles => {
+                let mac = self.mac_name();
+                let out = self.files.cancel(&mac);
+                self.send_files_out(out);
+                self.publish_files_chip();
+            }
+            Command::DismissFiles => {
+                self.files.dismiss();
+                self.publish_files_chip();
+            }
             Command::SetPreference(p) => self.set_preference(p),
             Command::Quit => self.quitting = true,
         }
@@ -782,6 +834,24 @@ impl Controller {
         self.live
             .as_ref()
             .is_some_and(|l| l.session.send(kind, payload))
+    }
+
+    fn mac_name(&self) -> String {
+        self.live
+            .as_ref()
+            .map(|l| l.mac.name.clone())
+            .unwrap_or_else(|| "the Mac".into())
+    }
+
+    fn send_files_out(&self, out: file_transfer::Outbound) {
+        for (kind, payload) in out {
+            self.send(kind, payload);
+        }
+    }
+
+    fn publish_files_chip(&self) {
+        let chip = self.files.chip();
+        self.update(|m| m.stream.files_chip = chip);
     }
 
     fn menu_token(&mut self, id: &str) -> i64 {
@@ -811,13 +881,27 @@ impl Controller {
             }
             Preference::ShareClipboard(on) => {
                 self.prefs.share_clipboard = on;
-                if let Some(c) =
-                    self.clip
-                        .sync_subscription(self.host_clipboard, on, Instant::now())
-                {
+                if let Some(c) = self.clip.sync_subscription(
+                    self.host_clipboard,
+                    on,
+                    self.prefs.clipboard_images,
+                    Instant::now(),
+                ) {
                     self.send(MessageKind::Clipboard, c);
                 }
             }
+            Preference::ClipboardImages(on) => {
+                self.prefs.clipboard_images = on;
+                if let Some(c) = self.clip.sync_subscription(
+                    self.host_clipboard,
+                    self.prefs.share_clipboard,
+                    on,
+                    Instant::now(),
+                ) {
+                    self.send(MessageKind::Clipboard, c);
+                }
+            }
+            Preference::AskBeforeReceiving(on) => self.prefs.ask_before_receiving = on,
             Preference::ReverseScrolling(v) => self.prefs.reverse_scrolling = v,
             Preference::WindowsKeyIsCommand(v) => self.prefs.windows_key_is_command = v,
         }
@@ -1116,6 +1200,8 @@ impl Controller {
 
     fn after_session_end(&mut self) {
         self.clip.reset();
+        self.files.session_ended();
+        self.host_files = None;
         self.queue.reset();
         self.ledger.reset();
         let _ = self.audio_tx.send(AudioJob::Reset);
@@ -1343,6 +1429,8 @@ impl Controller {
                     self.session_paired = s.session_paired;
                     self.publish_cover();
                 }
+                let paired = self.session_paired;
+                self.update(|m| m.stream.session_paired = paired);
                 self.ledger.on_state(s.clone(), &mac);
                 self.update(|m| {
                     m.stream.settings = Some(s);
@@ -1390,10 +1478,13 @@ impl Controller {
             self.send(MessageKind::FetchMenu, wire::encode(&FetchMenu::default()));
         }
         self.host_clipboard = l.clipboard;
-        if let Some(c) = self
-            .clip
-            .sync_subscription(l.clipboard, self.prefs.share_clipboard, now)
-        {
+        self.host_files = l.files;
+        if let Some(c) = self.clip.sync_subscription(
+            l.clipboard,
+            self.prefs.share_clipboard,
+            self.prefs.clipboard_images,
+            now,
+        ) {
             self.send(MessageKind::Clipboard, c);
         }
         // what streams: the resumed source, else the Desktop (at most every 10 s) until a person chooses
@@ -1427,6 +1518,8 @@ impl Controller {
             s.locked = locked;
             s.cover = cover;
             s.mac_clipboard = mac_clipboard;
+            s.mac_clipboard_images = l.clipboard.unwrap_or(0) >= 2;
+            s.mac_files = l.files;
             s.mac_key_repeat = l.key_repeat.unwrap_or(0) >= 1;
             s.mac_gestures = l.gestures.unwrap_or(0) >= 1;
             s.desktop_displays = l.desktop_displays;
@@ -1614,6 +1707,25 @@ impl Controller {
                     self.on_clipboard(c);
                 }
             }
+            MessageKind::FileTransfer => {
+                if let Some(t) = FileTransfer::parse(&m.payload) {
+                    let mac = self.mac_name();
+                    let out = self.files.on_transfer(
+                        &t,
+                        &mac,
+                        self.session_paired,
+                        self.prefs.ask_before_receiving,
+                    );
+                    self.send_files_out(out);
+                    self.publish_files_chip();
+                }
+            }
+            MessageKind::FileChunk => {
+                let mac = self.mac_name();
+                let out = self.files.on_chunk(&m.payload, &mac);
+                self.send_files_out(out);
+                self.publish_files_chip();
+            }
             MessageKind::Audio => {
                 self.counters.audio_packets.fetch_add(1, Ordering::Relaxed);
                 match AudioMessage::parse(&m.payload) {
@@ -1656,10 +1768,12 @@ impl Controller {
     }
 
     fn on_clipboard(&mut self, c: Clipboard) {
-        if self
-            .clip
-            .write_from_mac(&c, self.prefs.share_clipboard, self.host_clipboard)
-        {
+        if self.clip.write_from_mac(
+            &c,
+            self.prefs.share_clipboard,
+            self.prefs.clipboard_images,
+            self.host_clipboard,
+        ) {
             self.counters.clip_received.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -1786,10 +1900,18 @@ impl Controller {
         }
         if self.live.is_some() {
             let on = self.prefs.share_clipboard;
-            if let Some(c) = self.clip.look(on, self.host_clipboard, now) {
+            if let Some(c) =
+                self.clip
+                    .look(on, self.prefs.clipboard_images, self.host_clipboard, now)
+            {
                 self.counters.clip_sent.fetch_add(1, Ordering::Relaxed);
                 self.send(MessageKind::Clipboard, c);
             }
+        }
+        if self.live.is_some() {
+            let mac = self.mac_name();
+            self.files.tick(&mac);
+            self.publish_files_chip();
         }
         self.reconnect_tick(now);
     }

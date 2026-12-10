@@ -76,6 +76,19 @@ pub enum Command {
     },
     /// Kind 28 by name ("swipeUp", "swipeDown", "swipeLeft", "swipeRight", "pinch", "spread").
     Gesture(String),
+    /// Kinds 34/49: send these files to the Mac (dropped on the picture, with where
+    /// they landed as fractions of it, when known).
+    SendFiles {
+        paths: Vec<std::path::PathBuf>,
+        drop: Option<(f64, f64)>,
+    },
+    /// Kind 49 `pick`: ask the Mac to show its Open panel (Get Files).
+    GetFiles,
+    /// The incoming-files question's answers, and stopping any transfer.
+    AcceptIncomingFiles,
+    DeclineIncomingFiles,
+    CancelFiles,
+    DismissFiles,
     /// This device's own preferences (never sent): mute, share clipboard, reverse scrolling.
     SetPreference(Preference),
     /// The app is quitting: let every key and button go, say nothing more.
@@ -86,6 +99,10 @@ pub enum Command {
 pub enum Preference {
     Mute(bool),
     ShareClipboard(bool),
+    /// Clipboard generation 2's Include Images (off unless turned on).
+    ClipboardImages(bool),
+    /// Ask Before Receiving Files (on unless turned off).
+    AskBeforeReceiving(bool),
     ReverseScrolling(bool),
     /// D2: false = Ctrl is ⌘ (default), true = the Windows key is ⌘.
     WindowsKeyIsCommand(bool),
@@ -204,6 +221,14 @@ pub struct StreamModel {
     pub reconnecting: Option<String>,
     /// The Mac shares its clipboard (WindowList.clipboard >= 1).
     pub mac_clipboard: bool,
+    /// The Mac takes clipboard images too (WindowList.clipboard >= 2).
+    pub mac_clipboard_images: bool,
+    /// The Mac's files word (WindowList.files): 1 takes files, 2 also answers Get Files.
+    pub mac_files: Option<i64>,
+    /// This session is paired (kind 16 sessionPaired); files need it.
+    pub session_paired: Option<bool>,
+    /// The files chip over the picture, while a transfer runs or just ended.
+    pub files_chip: Option<FileChip>,
     /// The Mac repeats held keys (WindowList.keyRepeat >= 1): send characters as keys.
     pub mac_key_repeat: bool,
     /// The Mac takes trackpad gestures (WindowList.gestures >= 1).
@@ -225,11 +250,23 @@ pub struct Cover {
     pub detail: Option<String>,
 }
 
+/// The files chip (FileChip.swift): what is moving, how far, and whether it asks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileChip {
+    pub title: String,
+    pub detail: String,
+    pub progress: Option<f32>,
+    pub asking: bool,
+    pub active: bool,
+}
+
 /// This PC's own preferences, persisted by the controller.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
     pub mute: bool,
     pub share_clipboard: bool,
+    pub clipboard_images: bool,
+    pub ask_before_receiving: bool,
     pub reverse_scrolling: bool,
     pub windows_key_is_command: bool,
     /// The connect screen's style (ConnectionList.swift `Sill.connectionStyle`; tiles default).
@@ -241,6 +278,8 @@ impl Default for Preferences {
         Preferences {
             mute: false,
             share_clipboard: true,
+            clipboard_images: false,
+            ask_before_receiving: true,
             reverse_scrolling: false,
             windows_key_is_command: false,
             connect_style: crate::connection_list::Style::Tiles,

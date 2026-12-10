@@ -97,7 +97,7 @@ cargo build --release -p sill-app
    sender/receiver engines (`files.rs`, unit-tested round trip); the Virtual Desktop settings
    fields and state; clipboard generation-2 types and the 12 MiB cap (this client stays
    generation 1); kinds 45/50 named. The Settings panel shows the Virtual Desktop switches
-   (mock case `settings-vdesk`). The app does not drive files yet — `Hello.files` is unset.
+   (mock case `settings-vdesk`). The app now drives files (see Next work 0).
    See `docs/windows-client/upstream-sync.md` and protocol-spec section 11.
 2. The dark-picture fix: the video texture is `Bgra8Unorm` (egui's shader does the sRGB work);
    `Bgra8UnormSrgb` decoded it twice.
@@ -114,10 +114,11 @@ cargo build --release -p sill-app
 
 ## Next work, in priority order
 
-0. **Drive the file wire (0.7.0).** sill-proto's sender/receiver engines are done and tested;
-   the app work is: send `Hello.files`, offer files dropped onto the stream window, save
-   received files, and surface progress/refusals in the stream UI. Needs a live 0.7.0 Mac to
-   verify against.
+0. **Drive the file wire (0.7.0) — done in code 2026-12-10** (branch `remaining-units`):
+   `Hello.files: 1`, drag-and-drop send with drop point, Files bar button + Get Files
+   (`pick`), progress/refusal chip, Ask Before Receiving Files, received files saved to
+   Downloads › Sill after SHA-256; clipboard generation 2 behind Include Images (off by
+   default). Mock case `stream-files`. Still needs a live 0.7.0 Mac to verify against.
 1. **Connect screen parity — done 2026-12-09, push + Windows CI green.**
    The iPad's connect screen is now ported: tiles/list switch (persisted as
    `connectionStyle` in `prefs.json`, tiles default), group sections and naming

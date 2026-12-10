@@ -65,7 +65,7 @@ impl TrackpadGesture {
 
 /// `Clipboard` (Clipboard.swift), kind 32. Generation 1 is text; generation 2 (0.7.0)
 /// adds `image` between peers that both said so (`accepts` 2 and a host list saying
-/// `clipboard` 2). This client stays generation 1: it never sends `image` or `accepts`.
+/// `clipboard` 2). This client sends generation 2 only while its Include Images switch is on (off by default).
 /// A device's `stop` ends its subscription.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clipboard {
@@ -82,7 +82,7 @@ pub struct Clipboard {
     /// On a subscription (0.7.0, generation 2): the generation this device takes —
     /// 2 for images too (its Include Images on). Left out of a subscription, the host
     /// sends text alone; left out of a Paste, what it said before stands. This client
-    /// does not send it yet, so a host sends it no images.
+    /// sends it only while Include Images is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepts: Option<i64>,
 }

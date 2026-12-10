@@ -468,7 +468,12 @@ fn is_dropped_category(c: char) -> bool {
 
 /// base64url (unpadded) of a SHA-256 digest, as `FileTransfer.sha256` carries it.
 pub fn sha256_b64url(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+    digest_b64url(&Sha256::digest(bytes))
+}
+
+/// base64url (unpadded) of a finished SHA-256 digest (a driver hashing a file as it
+/// streams it hands its digest here).
+pub fn digest_b64url(digest: &[u8]) -> String {
     const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
     for chunk in digest.chunks(3) {
@@ -553,7 +558,25 @@ impl FileSender {
     }
 
     pub fn offer(&self) -> FileTransfer {
-        FileTransfer::offer(self.transfer, self.files.clone(), None, None)
+        self.offer_at(None)
+    }
+
+    /// The offer, with where the files were dropped on the picture, if anywhere.
+    pub fn offer_at(&self, drop: Option<DropPoint>) -> FileTransfer {
+        FileTransfer::offer(self.transfer, self.files.clone(), drop, None)
+    }
+
+    pub fn files(&self) -> &[FileEntry] {
+        &self.files
+    }
+    pub fn total_bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+    pub fn acked_bytes(&self) -> u64 {
+        self.acked_total
+    }
+    pub fn sent_bytes(&self) -> u64 {
+        self.sent_total
     }
 
     pub fn is_over(&self) -> bool {
@@ -642,6 +665,13 @@ impl FileSender {
             *offset,
             &data[start..start + count],
         ))
+    }
+
+    /// The `end` message with a hash the driver computed while streaming the file
+    /// from disk (so a large file is never held whole).
+    pub fn end_message_with_hash(&self, file: u32, sha256: String) -> Option<FileTransfer> {
+        self.files.iter().position(|f| f.id == file)?;
+        Some(FileTransfer::end(self.transfer, file, sha256))
     }
 
     /// The `end` message for a file: its SHA-256 over the bytes the driver holds.
@@ -740,7 +770,9 @@ pub struct FileReceiver {
     files: Vec<FileEntry>,
     current: usize,
     written_in_file: u64,
+    written_total: u64,
     buffer: Vec<u8>,
+    hasher: Sha256,
     kept: Vec<String>,
     over: bool,
 }
@@ -754,7 +786,9 @@ impl FileReceiver {
             files,
             current: 0,
             written_in_file: 0,
+            written_total: 0,
             buffer: Vec::new(),
+            hasher: Sha256::new(),
             kept: Vec::new(),
             over: false,
         }
@@ -762,6 +796,21 @@ impl FileReceiver {
 
     pub fn is_over(&self) -> bool {
         self.over
+    }
+    pub fn files(&self) -> &[FileEntry] {
+        &self.files
+    }
+    pub fn total_bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+    pub fn written_bytes(&self) -> u64 {
+        self.written_total
+    }
+    /// Bytes received for the current file so far, taken out so the driver can write
+    /// them to disk as they arrive; the SHA-256 check at `end` still covers them
+    /// (the hash is kept incrementally, not over this buffer).
+    pub fn take_buffered(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.buffer)
     }
 
     /// A kind 34 part. Out-of-order parts, unknown files, parts past the file's
@@ -784,8 +833,10 @@ impl FileReceiver {
         {
             return self.stop(file_reason::DAMAGED, false);
         }
+        self.hasher.update(&part.bytes);
         self.buffer.extend_from_slice(&part.bytes);
         self.written_in_file += part.bytes.len() as u64;
+        self.written_total += part.bytes.len() as u64;
         vec![ReceiveAction::Send(Box::new(FileTransfer::ack(
             self.transfer,
             f.id,
@@ -812,7 +863,7 @@ impl FileReceiver {
                 let Some(want) = &t.sha256 else {
                     return self.stop(file_reason::DAMAGED, false);
                 };
-                if *want != sha256_b64url(&self.buffer) {
+                if *want != digest_b64url(&self.hasher.clone().finalize()) {
                     return self.stop(file_reason::DAMAGED, false);
                 }
                 let name = FileNames::clean(&f.name);
@@ -820,6 +871,7 @@ impl FileReceiver {
                 self.kept.push(name.clone());
                 self.current += 1;
                 self.written_in_file = 0;
+                self.hasher = Sha256::new();
                 let mut out = vec![ReceiveAction::FileKept { name, bytes }];
                 if self.current == self.files.len() {
                     self.over = true;

@@ -146,6 +146,8 @@ impl Store {
 struct PrefsFile {
     mute: bool,
     share_clipboard: bool,
+    clipboard_images: bool,
+    ask_before_receiving: bool,
     reverse_scrolling: bool,
     windows_key_is_command: bool,
     /// "list" or "tiles"; absent (older builds) reads as the default, tiles.
@@ -163,6 +165,8 @@ impl Preferences {
         PrefsFile {
             mute: self.mute,
             share_clipboard: self.share_clipboard,
+            clipboard_images: self.clipboard_images,
+            ask_before_receiving: self.ask_before_receiving,
             reverse_scrolling: self.reverse_scrolling,
             windows_key_is_command: self.windows_key_is_command,
             connection_style: Some(self.connect_style.as_str().to_string()),
@@ -181,6 +185,8 @@ impl From<PrefsFile> for Preferences {
         Preferences {
             mute: p.mute,
             share_clipboard: p.share_clipboard,
+            clipboard_images: p.clipboard_images,
+            ask_before_receiving: p.ask_before_receiving,
             reverse_scrolling: p.reverse_scrolling,
             windows_key_is_command: p.windows_key_is_command,
             connect_style: Style::stored(p.connection_style.as_deref()),
@@ -374,6 +380,8 @@ mod tests {
         let p = Preferences {
             mute: true,
             share_clipboard: false,
+            clipboard_images: true,
+            ask_before_receiving: false,
             reverse_scrolling: true,
             windows_key_is_command: true,
             connect_style: Style::List,
@@ -383,7 +391,7 @@ mod tests {
         // a file from an older build with fewer keys still reads, the rest by default
         fs::write(s.dir().join("prefs.json"), br#"{"mute":true}"#).unwrap();
         let q = s.load_prefs();
-        assert!(q.mute && q.share_clipboard);
+        assert!(q.mute && q.share_clipboard && q.ask_before_receiving && !q.clipboard_images);
     }
 
     #[test]

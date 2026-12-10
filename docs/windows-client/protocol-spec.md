@@ -209,7 +209,9 @@ Kind 17 D->H: `{"token":Int?,"maxFPS":Int?,"bitrate":Int?,"captureScale":Double?
 
 ### 7.3 Clipboard (32) Clipboard.swift, ClipboardPolicy.swift
 JSON `{"text":String?,"image":base64?,"stop":Bool?,"accepts":Int?}` (nil omitted). Only if the window list `clipboard`>=1. D->H: any kind 32 subscribes (send `{}` at connect while the user's Share Clipboard is on), `{"text":"..."}` sets the Mac's clipboard, `{"stop":true}` unsubscribes. H->D: `{"text":...}` copies. Text <= 262144 bytes UTF-8, whole JSON <= 1 MiB; host rate 4/s per device. "Receipt": a ping with a 16-byte random payload; the pong with that payload means the Mac has processed everything sent before (ClipboardPolicy.swift:333).
-0.7.0 generation 2: a device whose subscription says `accepts: 2` also takes images: H->D `{"image":base64}` (PNG or JPEG by magic bytes, <= 8 MiB of image, whole kind 32 <= 12 MiB), and may itself send `image` to set the Mac's clipboard. **This client stays generation 1**: it never sends `accepts` or `image`, so the 0.6.x rule "never send image" still holds here; the wire types and the 12 MiB device-side cap are in `sill-proto` for the day it opts in.
+0.7.0 generation 2: a device whose subscription says `accepts: 2` also takes images: H->D `{"image":base64}` (PNG or JPEG by magic bytes, <= 8 MiB of image, whole kind 32 <= 12 MiB), and may itself send `image` to set the Mac's clipboard. **This client** (2026-12-10): generation 2 is opt-in — Include Images (off by default)
+  makes the subscription say `accepts: 2` to a `clipboard` 2 Mac; images move as PNG/JPEG
+  within the 8 MiB cap, echo-suppressed. With it off, generation 1 exactly as before.
 
 ### 7.4 Menus (24/25/27) MacMenu.swift
 Subscribe: kind 27 `{"token":N}` (no id) once per connection; host then pushes kind 24 `{"version":Int,"app":String,"bundleID":String,"menus":[MacMenuItem]}` (top level) whenever it changes. Fetch a menu's items: kind 27 `{"version":V,"id":"2","title":"File","token":N}` -> kind 24 `{"answering":N,"menu":"File","items":[...],"more":Int?,"stale":Bool?,"note":String?}`. Choose: kind 25 `{"version":V,"id":"2.9","title":"Save","token":N}` -> kind 24 `{"answering":N,"pressed":Bool,"note":..}`. MacMenuItem = `{"id":String,"title":String,"separator":Bool?,"enabled":Bool?,"mark":String?,"key":String?(shortcut as text, e.g. "⇧⌘S"),"submenu":Bool?}`. id = path of child indexes "2.9" valid only within one `version`; host acts only if the item still has the shown title; only a subscriber is served; 20 fetches and 4 presses per second. All fields optional. Menu button logic and timeouts: iOSClient/MacMenuState.swift (not read in full; UNCLEAR on exact timeout beyond max(4 s, 4 x RTT) per CLAUDE.md).
@@ -290,10 +292,12 @@ Additive again: protocol stays 1, minimum device version stays "0". Sources:
   (`FileNames.clean`: NUL/`/`/`:` -> `-`, control/format characters dropped, trimmed, trailing
   dots off, a leading dot becomes the prefix "File", empty becomes "File", cut to 200 UTF-8
   bytes keeping a 1–16 byte extension; duplicates get "base 2.ext", "base 3.ext", …).
-  **This client**: the whole wire — kinds, JSON, flow, name cleaning, SHA-256, and the pure
-  sender/receiver engines — is implemented and unit-tested in `sill-proto/src/files.rs`, but the
-  app does not drive it yet: the hello sends no `files`, so no host offers or accepts files.
-  Wiring it into the UI (drag-and-drop onto the stream, a files button) is the follow-up.
+  **This client** (2026-12-10): the app drives it. The hello says `files: 1`; dropped files
+  are offered with their drop point, Get Files sends `pick`, and received files land in
+  Downloads › Sill (`.part` until the SHA-256 checks, then renamed; Windows reserved names
+  gain a trailing `_`). Ask Before Receiving Files is on by default; files this PC asked for
+  (its own pick, in time, `asked` set) are taken at once. The driver streams from/to disk;
+  the flow window used is the shared 128 KiB one.
 - **Virtual Desktop controls (16/17).** `settings.virtualDesktop` / `virtualDesktopApps`
   (7.1): a desktop of the Mac's own after its screens; the window list's `desktopVirtual`
   names its stop, so the existing Desktop stepping reaches it. The Settings panel shows the

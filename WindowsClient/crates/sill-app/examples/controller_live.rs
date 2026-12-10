@@ -14,6 +14,8 @@ mod connection_list;
 mod controller;
 #[path = "../src/discovery.rs"]
 mod discovery;
+#[path = "../src/file_transfer.rs"]
+mod file_transfer;
 #[path = "../src/model.rs"]
 mod model;
 #[path = "../src/preview.rs"]

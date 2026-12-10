@@ -6,6 +6,7 @@ mod clipboard;
 mod connection_list;
 mod controller;
 mod discovery;
+mod file_transfer;
 mod input;
 mod keymap;
 mod model;

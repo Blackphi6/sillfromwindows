@@ -282,6 +282,27 @@ impl StreamUi {
             vrect.contains(p) && ctx.layer_id_at(p) == Some(ui.layer_id()) && panel.contains(p)
         });
 
+        // Files dropped on the picture go to the Mac, where they landed.
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let drop = hover.filter(|p| vrect.contains(*p)).map(|p| {
+                (
+                    ((p.x - vrect.left()) / vrect.width().max(1.0)) as f64,
+                    ((p.y - vrect.top()) / vrect.height().max(1.0)) as f64,
+                )
+            });
+            let _ = tx.send(Command::SendFiles {
+                paths: dropped,
+                drop,
+            });
+        }
+        let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
         let events = ctx.input(|i| i.events.clone());
         let mods = ctx.input(|i| i.modifiers);
         let out = self.input.process(&input::Frame {
@@ -385,6 +406,25 @@ impl StreamUi {
                     theme::MUTED,
                 );
             }
+        }
+        if hovering_files {
+            painter.rect_filled(panel, 0, Color32::from_black_alpha(120));
+            painter.rect_stroke(
+                panel.shrink(12.0),
+                CornerRadius::same(16),
+                Stroke::new(2.0, theme::ACCENT),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                panel.center(),
+                Align2::CENTER_CENTER,
+                format!("Drop to send to {}", model.stream.mac_name),
+                FontId::proportional(20.0),
+                theme::TEXT,
+            );
+        }
+        if let Some(chip) = &model.stream.files_chip {
+            files_chip(ui, panel, chip, tx);
         }
         if let Some(line) = &model.stream.link_line {
             capsule(
@@ -513,7 +553,9 @@ impl StreamUi {
     ) {
         let s = &model.stream;
         let has_menus = menus::available(model);
-        let right = 3 + usize::from(has_menus) + usize::from(s.mac_gestures);
+        let has_files = s.mac_files.unwrap_or(0) >= 1;
+        let right =
+            3 + usize::from(has_menus) + usize::from(s.mac_gestures) + usize::from(has_files);
         ui.spacing_mut().item_spacing.x = m.gap;
         ui.horizontal_centered(|ui| {
             if widgets::bar_button(
@@ -586,6 +628,22 @@ impl StreamUi {
                     self.settings = false;
                 }
                 self.popup(ui, &r, "mac", |_, ui| gesture_menu(ui, tx));
+            }
+            if has_files {
+                let r = widgets::bar_button(
+                    ui,
+                    m,
+                    Some(Icon::Folder),
+                    "Files",
+                    model.stream.files_chip.as_ref().is_some_and(|c| c.active),
+                    true,
+                    &format!("Send files to {}, or get files from it", s.mac_name),
+                );
+                if r.clicked() {
+                    self.drawer = false;
+                    self.settings = false;
+                }
+                self.popup(ui, &r, "files", |_, ui| files_menu(ui, model, tx));
             }
             self.aa_button(ui, m, model, tx);
             let desktop = matches!(s.active, Some(StreamSource::Desktop));
@@ -1011,6 +1069,74 @@ const GESTURES: [(&str, &str); 6] = [
     ("Launchpad", "pinch"),
 ];
 
+fn files_menu(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) {
+    ui.set_min_width(240.0);
+    let mac = &model.stream.mac_name;
+    ui.label(
+        RichText::new(format!(
+            "Drop files onto the picture to send them to {mac}."
+        ))
+        .size(theme::TEXT_SMALL)
+        .color(theme::MUTED),
+    );
+    if model.stream.mac_files.unwrap_or(0) >= 2
+        && ui.button(format!("Get Files from {mac}…")).clicked()
+    {
+        let _ = tx.send(Command::GetFiles);
+        ui.close();
+    }
+    if model.stream.files_chip.as_ref().is_some_and(|c| c.active)
+        && ui.button("Cancel Transfer").clicked()
+    {
+        let _ = tx.send(Command::CancelFiles);
+        ui.close();
+    }
+}
+
+/// The files chip (FileChip.swift): title, detail, progress, and its one or two
+/// buttons, over the picture's lower left. Buttons are real egui buttons, so they
+/// take keyboard focus and carry their names to UI Automation.
+fn files_chip(ui: &mut egui::Ui, panel: Rect, chip: &crate::model::FileChip, tx: &Sender<Command>) {
+    let width = 340.0_f32.min(panel.width() - 24.0).max(200.0);
+    egui::Area::new(Id::unique("files-chip"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(panel.left() + 12.0, panel.bottom() - 136.0))
+        .show(ui.ctx(), |ui| {
+            widgets::panel_frame().show(ui, |ui| {
+                ui.set_width(width - 28.0);
+                ui.label(
+                    RichText::new(&chip.title)
+                        .size(theme::TEXT_ROW)
+                        .color(theme::TEXT),
+                );
+                ui.label(
+                    RichText::new(&chip.detail)
+                        .size(theme::TEXT_SMALL)
+                        .color(theme::MUTED),
+                );
+                if let Some(p) = chip.progress {
+                    ui.add(egui::ProgressBar::new(p.clamp(0.0, 1.0)).desired_width(width - 28.0));
+                }
+                ui.horizontal(|ui| {
+                    if chip.asking {
+                        if ui.button("Accept").clicked() {
+                            let _ = tx.send(Command::AcceptIncomingFiles);
+                        }
+                        if ui.button("Decline").clicked() {
+                            let _ = tx.send(Command::DeclineIncomingFiles);
+                        }
+                    } else if chip.active {
+                        if ui.button("Cancel").clicked() {
+                            let _ = tx.send(Command::CancelFiles);
+                        }
+                    } else if ui.button("Dismiss").clicked() {
+                        let _ = tx.send(Command::DismissFiles);
+                    }
+                });
+            });
+        });
+}
+
 fn gesture_menu(ui: &mut egui::Ui, tx: &Sender<Command>) {
     ui.set_min_width(170.0);
     for (name, g) in GESTURES {
@@ -1158,6 +1284,7 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
             | "stream-reconnecting"
             | "stream-other-user"
             | "stream-menu"
+            | "stream-files"
     ) {
         return;
     }
@@ -1241,6 +1368,19 @@ pub fn mock_case(case: &str, model: &mut AppModel, video: &VideoSlot) {
         }
         "stream-reconnecting" => s.reconnecting = Some("Reconnecting to Sample Mac mini…".into()),
         _ => {}
+    }
+    if case == "stream-files" {
+        s.mac_files = Some(2);
+        s.session_paired = Some(true);
+        s.mac_clipboard = true;
+        s.mac_clipboard_images = true;
+        s.files_chip = Some(crate::model::FileChip {
+            title: "Receiving 3 files".into(),
+            detail: "From Sample Mac mini · 12.6 MB of 30.0 MB".into(),
+            progress: Some(0.42),
+            asking: false,
+            active: true,
+        });
     }
     s.link_line = (case == "stream-desktop")
         .then(|| "The link can’t keep up with Pro. Lower it in Settings.".into());

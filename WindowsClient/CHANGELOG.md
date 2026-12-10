@@ -1,6 +1,18 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Files (0.7.0 kinds 34/49) are driven in the app: the hello says `files: 1`; drop files
+  onto the picture to send them to the Mac (with the drop point), a Files bar button offers
+  Get Files (the Mac's Open panel, `pick`) and Cancel, and a chip over the picture shows
+  progress, refusals and the incoming-files question. Received files are written as `.part`
+  under Downloads › Sill and renamed only after their SHA-256 checks out; Ask Before
+  Receiving Files (on by default) is in Settings › This PC. Sending reads parts from disk
+  and receiving drains to disk, so no file is held whole. Needs a paired session and a Mac
+  whose window list says `files`; not yet tried against a live 0.7.0 Mac.
+- Clipboard images (generation 2): Include Images in Settings › This PC (off by default,
+  shown when the Mac's list says `clipboard` 2). On, the subscription says `accepts: 2`, a
+  PNG/JPEG from the Mac is written to this PC's clipboard, and a new image here goes to the
+  Mac as PNG (8 MiB cap, echo-suppressed by pixel hash). Off, text alone as before.
 - Connect screen parity (C03–C08): the list/tiles switch beside the title and in a saved
   Mac's menu (choice stored as `connectionStyle` in `prefs.json`, tiles default); group
   sections ("Other" for ungrouped) with a New Group dialog (Add disabled for a blank name

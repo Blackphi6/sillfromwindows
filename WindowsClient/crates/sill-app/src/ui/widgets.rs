@@ -18,6 +18,7 @@ pub enum Icon {
     Gear,
     Warning,
     XCircle,
+    Folder,
 }
 
 pub fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -95,6 +96,26 @@ pub fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             p.add(egui::Shape::closed_line(pts, stroke));
             line(pos2(c.x, c.y - s * 0.10), pos2(c.x, c.y + s * 0.12));
             p.circle_filled(pos2(c.x, c.y + s * 0.23), stroke.width * 0.55, color);
+        }
+        Icon::Folder => {
+            // A folder with its tab (the Files button).
+            let w = s * 0.72;
+            let top = c.y - s * 0.22;
+            let bottom = c.y + s * 0.30;
+            let left = c.x - w / 2.0;
+            let right = c.x + w / 2.0;
+            line(pos2(left, bottom), pos2(left, top));
+            line(pos2(left, top), pos2(left + w * 0.38, top));
+            line(
+                pos2(left + w * 0.38, top),
+                pos2(left + w * 0.50, top + s * 0.12),
+            );
+            line(
+                pos2(left + w * 0.50, top + s * 0.12),
+                pos2(right, top + s * 0.12),
+            );
+            line(pos2(right, top + s * 0.12), pos2(right, bottom));
+            line(pos2(right, bottom), pos2(left, bottom));
         }
         Icon::XCircle => {
             let r = s * 0.34;

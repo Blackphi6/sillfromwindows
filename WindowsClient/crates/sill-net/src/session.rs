@@ -223,7 +223,7 @@ pub fn make_hello(device_name: &str, audio: bool) -> Hello {
         protocol: Some(PROTOCOL_CURRENT),
         device: Some(device_name.into()),
         audio: audio.then(|| vec!["aac-eld".to_string()]),
-        files: None,
+        files: Some(1), // this client takes files from the Mac (kinds 34/49)
     }
 }
 
