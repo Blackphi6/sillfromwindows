@@ -1,6 +1,12 @@
 # Changelog: Sill for Windows
 
 ## Unreleased
+- Update check (W-43, D3): Settings › This PC › Check for Updates asks GitHub for the
+  Windows fork's latest release, compares versions (not strings), and offers Open
+  Release Page when one is newer. It never downloads or installs anything; offline or
+  no-release-yet reads as "couldn't check" with the release page named.
+- README (W-44): installer-first install words, files/clipboard-images/tour mentions,
+  Updates and support section, FFmpeg pin corrected to 8.1.4, test hooks listed.
 - Accessibility pass (W-28): the picture no longer traps Tab or steals the keyboard
   back (Tab reaches the bar and overlays; arrows/Escape stay the Mac's), every custom
   control draws a 2 pt focus ring, the picture and the files progress bar carry

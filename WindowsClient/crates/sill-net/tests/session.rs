@@ -2,6 +2,8 @@
 //! first, sends a window list, a signed kind 18, a pong, frames and a goodbye. Nothing here dials a
 //! non-loopback host.
 
+// ring default_provider is deliberate; rustls 0.23.48 deprecates it (see tls.rs).
+#![allow(deprecated)]
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};

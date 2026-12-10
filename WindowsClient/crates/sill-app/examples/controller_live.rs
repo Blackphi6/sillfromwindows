@@ -24,6 +24,8 @@ mod preview;
 mod store;
 #[path = "../src/tour.rs"]
 mod tour;
+#[path = "../src/update_check.rs"]
+mod update_check;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

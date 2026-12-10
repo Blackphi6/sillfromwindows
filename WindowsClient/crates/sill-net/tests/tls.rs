@@ -1,6 +1,8 @@
 //! sill_net::tls against a local rustls server on 127.0.0.1 (rcgen certs, and a hand-made
 //! Apple-style certificate: v3, no extensions, year-9999 notAfter).
 
+// ring default_provider is deliberate; rustls 0.23.48 deprecates it (see tls.rs).
+#![allow(deprecated)]
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};

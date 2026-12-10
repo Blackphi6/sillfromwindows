@@ -133,6 +133,7 @@ enum Msg {
     Dialed(Box<DialDone>),
     Paired(PairDone),
     Asked(AskDone),
+    UpdateChecked(Option<crate::update_check::Release>),
     Image(ImageDone),
 }
 
@@ -683,6 +684,18 @@ impl Controller {
             Msg::Dialed(d) => self.dialed(*d),
             Msg::Paired(p) => self.paired(p),
             Msg::Asked(a) => self.asked(a),
+            Msg::UpdateChecked(release) => {
+                let verdict = crate::update_check::verdict(env!("CARGO_PKG_VERSION"), release);
+                let line = crate::update_check::words(&verdict, env!("CARGO_PKG_VERSION"));
+                let url = match &verdict {
+                    crate::update_check::Verdict::Newer(r) => Some(r.url.clone()),
+                    _ => None,
+                };
+                self.update(|m| {
+                    m.stream.update_line = Some(line);
+                    m.stream.update_url = url;
+                });
+            }
             Msg::Image(i) => self.image(i),
         }
     }
@@ -834,6 +847,18 @@ impl Controller {
                 self.gen += 1; // a pairing dial under way is forgotten
                 self.overlay_pairing = false;
                 self.update(|m| m.stream.pairing = PairingState::Idle);
+            }
+            Command::CheckForUpdates => {
+                self.update(|m| {
+                    m.stream.update_line = Some("Checking for updates…".into());
+                    m.stream.update_url = None;
+                });
+                let tx = self.msg_tx.clone();
+                let _ = std::thread::Builder::new()
+                    .name("sill-update-check".into())
+                    .spawn(move || {
+                        let _ = tx.send(Msg::UpdateChecked(crate::update_check::fetch_latest()));
+                    });
             }
             Command::SetPreference(p) => self.set_preference(p),
             Command::Quit => self.quitting = true,

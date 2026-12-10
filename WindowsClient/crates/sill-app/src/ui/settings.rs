@@ -716,6 +716,22 @@ fn this_pc_group(ui: &mut egui::Ui, model: &AppModel, tx: &Sender<Command>) -> (
         )
         .wrap(),
     );
+    ui.horizontal(|ui| {
+        if ui.button("Check for Updates").clicked() {
+            let _ = tx.send(Command::CheckForUpdates);
+        }
+        let url = model
+            .stream
+            .update_url
+            .clone()
+            .unwrap_or_else(|| crate::update_check::RELEASES_URL.to_string());
+        if ui.button("Open Release Page").clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+    });
+    if let Some(line) = &model.stream.update_line {
+        widgets::footnote(ui, line, false);
+    }
     (want_pair, want_tour)
 }
 

@@ -308,6 +308,9 @@ impl ResolvesClientCert for SillClientAuth {
 /// `alpn` is [`SESSION_ALPN`] or [`PAIRING_ALPN`]. `cert_der` and `key_pkcs8_der` are the device's
 /// P-256 certificate and key. `pin` is the Mac's SPKI SHA-256, or None to accept any P-256 key and
 /// only record it (pairing). Returns the config and a handle to what the handshake observed.
+// ring is deliberate (one provider, no aws-lc); rustls 0.23.48 deprecates its
+// default_provider over post-quantum support, which this pinned TLS does not need.
+#[allow(deprecated)]
 pub fn client_config(
     alpn: &str,
     cert_der: Vec<u8>,

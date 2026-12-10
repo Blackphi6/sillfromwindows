@@ -161,7 +161,10 @@ cargo build --release -p sill-app
    `docs/windows-client/upstream-sync.md`); a monthly check is enough. A Windows CI workflow
    (fmt, clippy, tests, release build) runs on the Blackphi6 fork
    (`.github/workflows/windows-client.yml`); upstream it if the Actions bill allows.
-8. **Quality, if asked.** The live Mac is classified as *away* (Tailscale) and runs Low · 4 Mbps;
+8. **Update check + README words — done 2026-12-10** (branch `remaining-units`, W-43/W-44):
+   Check for Updates in Settings against the fork's GitHub releases (D3), README
+   installer/support/update words.
+9. **Quality, if asked.** The live Mac is classified as *away* (Tailscale) and runs Low · 4 Mbps;
    the host says the link cannot carry a steady picture even at Low. The client now shows that
    callout; raising the away preset is a host/link decision, not a client default. Do not silently
    raise it.

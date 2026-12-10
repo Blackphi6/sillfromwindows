@@ -1,6 +1,8 @@
 //! Identity, SPKI fingerprint, Mac ID, certificate, key storage. Vectors: Tests/checks/protocol
 //! ("Certificate, fingerprint, Mac ID", "Base64URL"), the plan, and Python/OpenSSL
 //! (tests/fixtures/python_vectors.json from gen_fixtures.py).
+// ring default_provider is deliberate; rustls 0.23.48 deprecates it (see tls.rs).
+#![allow(deprecated)]
 use sha2::{Digest, Sha256};
 use sill_net::identity::*;
 

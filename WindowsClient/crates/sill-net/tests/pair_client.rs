@@ -2,6 +2,8 @@
 //! builds (python3 -I, no network), and a fake Mac's pairing door on 127.0.0.1 built from sill-net's
 //! own crypto. Nothing here dials a non-loopback host.
 
+// ring default_provider is deliberate; rustls 0.23.48 deprecates it (see tls.rs).
+#![allow(deprecated)]
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Command;

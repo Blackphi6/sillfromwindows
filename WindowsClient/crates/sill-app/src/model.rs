@@ -96,6 +96,8 @@ pub enum Command {
         code: String,
     },
     CancelPairThisPc,
+    /// Check GitHub for a newer Windows release (W-43). Never downloads anything.
+    CheckForUpdates,
     /// This device's own preferences (never sent): mute, share clipboard, reverse scrolling.
     SetPreference(Preference),
     /// The app is quitting: let every key and button go, say nothing more.
@@ -240,6 +242,9 @@ pub struct StreamModel {
     pub files_chip: Option<FileChip>,
     /// The Pair This PC overlay's state (kind 21 + the typed code).
     pub pairing: PairingState,
+    /// The update check's line, and the release page to open when one is newer.
+    pub update_line: Option<String>,
+    pub update_url: Option<String>,
     /// The Mac repeats held keys (WindowList.keyRepeat >= 1): send characters as keys.
     pub mac_key_repeat: bool,
     /// The Mac takes trackpad gestures (WindowList.gestures >= 1).

@@ -15,6 +15,7 @@ mod store;
 mod theme;
 mod tour;
 mod ui;
+mod update_check;
 
 fn main() -> eframe::Result<()> {
     log_to_file();
